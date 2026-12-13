@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createFeed } from '../feed.js'
 
-test('relay recovers after a disconnect, repairs missing history and deduplicates replay', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+function mockSockets() {
   const sockets = []
   class Socket extends EventEmitter {
     constructor() {
@@ -14,6 +13,12 @@ test('relay recovers after a disconnect, repairs missing history and deduplicate
     send(data) { this.sent = JSON.parse(data) }
     terminate() { this.emit('close') }
   }
+  return { Socket, sockets }
+}
+
+test('relay recovers after a disconnect, repairs missing history and deduplicates replay', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const { Socket, sockets } = mockSockets()
   const now = Math.floor(Date.now() / 60000) * 60
   const item = time => ({ time, open: 9, high: 10, low: 7, close: 8 })
   const load = async () => sockets.length === 1
@@ -41,6 +46,36 @@ test('relay recovers after a disconnect, repairs missing history and deduplicate
   relay.close()
   t.mock.timers.tick(90000)
   assert.equal(sockets.length, 2)
+})
+
+test('minute-stamped price changes remain live while old, replayed or silent quotes do not', async t => {
+  const minute = 1800000000
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: (minute + 20) * 1000 })
+  const { Socket, sockets } = mockSockets()
+  const relay = createFeed('fixture', () => {}, { Socket, load: async () => [] })
+  const [socket] = sockets
+  t.after(() => relay.close())
+  const symbol = 'BTC/USD'
+  const send = (timestamp, price) => socket.emit('message', JSON.stringify({ event: 'price', symbol, timestamp, price }))
+  const current = () => relay.snapshot(symbol)
+  socket.emit('open')
+  await Promise.resolve()
+  send(minute, 8)
+  t.mock.timers.tick(25000)
+  send(minute, 9)
+  assert.equal(current().status, 'Live')
+  assert.equal(current().lastQuoteAt, minute)
+  assert.equal(current().receivedAt, minute + 45)
+  t.mock.timers.tick(20000)
+  send(minute, 9)
+  send(minute - 60, 6)
+  assert.equal(current().receivedAt, minute + 45)
+  t.mock.timers.tick(15000)
+  assert.equal(current().status, 'Stale')
+  send(minute, 10)
+  assert.equal(current().status, 'Delayed')
+  send(minute + 60, 11)
+  assert.equal(current().status, 'Live')
 })
 
 test('agent snapshots stay fixed across ticks, are symbol scoped and expire within a bounded window', t => {

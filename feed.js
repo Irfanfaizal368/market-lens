@@ -71,7 +71,8 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
     const version = randomUUID()
     const snapshot = {
       type: 'history', version, capturedAt: now(), bars: feed.store.bars.slice(),
-      status: feed.status, simulated: Boolean(feed.demo)
+      status: feed.status, simulated: Boolean(feed.demo),
+      lastQuoteAt: feed.latest || null, receivedAt: feed.lastReceived || null
     }
     feed.versions.set(version, snapshot)
     if (feed.versions.size > 120) feed.versions.delete(feed.versions.keys().next().value)
@@ -99,9 +100,15 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
     if (feed.seen.has(id)) return
     feed.seen.add(id)
     if (feed.seen.size > 4096) feed.seen.delete(feed.seen.values().next().value)
-    feed.latest = Math.max(feed.latest, time)
-    feed.lastReceived = now()
-    if (!feed.demo) setStatus(symbol, feed.latest < now() - 30 ? 'Delayed' : 'Live')
+    // A late correction can change a candle, but cannot refresh the latest quote.
+    if (time >= feed.latest) {
+      feed.latest = time
+      feed.lastReceived = now()
+      // Several distinct prices can share the current minute's opening timestamp.
+      const minuteStamp = time === bucket(feed.lastReceived, 60)
+      const delayed = !minuteStamp && feed.lastReceived - time > 30
+      if (!feed.demo) setStatus(symbol, delayed ? 'Delayed' : 'Live')
+    }
     if (feed.store.push({ time, price, sequence: ++feed.sequence })) {
       const bars = feed.store.bars
       const bar = bars[lowerBound(bars, bucket(time, 60))]
@@ -145,7 +152,9 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
         if (now() - lastPacket > 40) return ws.terminate()
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ action: 'heartbeat' }))
         for (const [symbol, feed] of feeds) {
-          if (feed.status === 'Live' && now() - feed.lastReceived > 30) setStatus(symbol, 'Stale')
+          if ((feed.status === 'Live' || feed.status === 'Delayed') && now() - feed.lastReceived > 30) {
+            setStatus(symbol, 'Stale')
+          }
         }
       }, 10000)
     })
