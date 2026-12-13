@@ -221,6 +221,15 @@ export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
     change, drawdown, widest }
 }
 
+// Reconstruct the candle using only the observations revealed so far.
+export function replayBucket(detail, count) {
+  if (!positiveInt(count) || count > detail.bars.length) throw new RangeError('Invalid replay position')
+  const bars = detail.bars.slice(0, count)
+  const { high, low, change, drawdown } = analyze(bars)
+  const candle = { time: detail.from, open: bars[0].open, high, low, close: bars.at(-1).close }
+  return { bars, candle, change, drawdown }
+}
+
 // Rank only complete, closed, rising candles. A missing minute could change
 // either the measured loss or the direction of the candle.
 export function hiddenDip(series, visible) {
@@ -303,6 +312,9 @@ export function priceScale(low, high, height, precision) {
     price: y => max - y / height * (max - min) }
 }
 
+// Leave space after the newest candle for the current price marker.
+export const LIVE_FRACTION = 0.92
+
 export class Viewport {
   constructor(count = 100) {
     this.count = count
@@ -314,9 +326,9 @@ export class Viewport {
     const { data, interval } = series
     const last = data.at(-1)?.time ?? 0
     const first = data[0]?.time ?? 0
-    if (data.length) this.count = clamp(this.count, 8, Math.max(8, (last - first) / interval + 1) / 0.92)
+    if (data.length) this.count = clamp(this.count, 8, Math.max(8, (last - first) / interval + 1) / LIVE_FRACTION)
     this.span = this.count * interval
-    this.limit = last + interval + this.span * 0.08
+    this.limit = last + interval + this.span * (1 - LIVE_FRACTION)
     this.end = this.follow ? this.limit : clamp(this.end, Math.min(this.limit, first + this.span), this.limit)
     this.start = this.end - this.span
   }
@@ -397,6 +409,7 @@ export function frame(series, view, width, height, options, previousScale = null
   ) : []
   return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible, risk, riskPath, dip,
     selection: selection ?? null,
+    fullHistory: data.length > 0 && visible.length === data.length,
     from: view.start, to: view.end, interval, step: series.step, follow: view.follow,
     center: t => x(t + interval / 2), spacing: right / view.count }
 }

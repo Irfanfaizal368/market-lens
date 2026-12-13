@@ -103,23 +103,36 @@ function candles(ctx, f) {
   }
 }
 
-export function renderBucket(canvas, detail, dip = null) {
-  const { clientWidth: width, clientHeight: height } = canvas
-  if (!width || !height) return
-  if (canvas.width !== width * 2 || canvas.height !== height * 2) {
-    canvas.width = width * 2
+export function renderBucket(canvas, detail, replay = null) {
+  const { clientWidth, clientHeight: height } = canvas
+  if (!clientWidth || !height) return
+  if (canvas.width !== clientWidth * 2 || canvas.height !== height * 2) {
+    canvas.width = clientWidth * 2
     canvas.height = height * 2
   }
   const ctx = canvas.getContext('2d')
   ctx.setTransform(2, 0, 0, 2, 0, 0)
-  ctx.clearRect(0, 0, width, height)
+  ctx.clearRect(0, 0, clientWidth, height)
   if (!detail?.bars.length) return
-  const { stats, from, to, bars, step } = detail
+  const { stats, from, to, step } = detail
+  // Keep the full bucket scale fixed as the observed minutes are revealed.
+  const bars = replay?.bars ?? detail.bars
+  const dip = replay?.drawdown
+  const width = replay ? Math.max(1, clientWidth - 50) : clientWidth
   const spacing = width * step / (to - from)
   const center = time => spacing * ((time - from) / step + 0.5)
   const y = value => stats.high === stats.low ? height / 2
     : 9 + (height - 18) * (stats.high - value) / (stats.high - stats.low)
-  line(ctx, 0, y(bars[0].open), width, y(bars[0].open), '#43516a', [3, 4])
+  line(ctx, 0, y(bars[0].open), clientWidth, y(bars[0].open), '#43516a', [3, 4])
+  if (replay) {
+    const centerX = width + 27
+    line(ctx, width + 4, 0, width + 4, height, '#354053')
+    candles(ctx, { visible: [replay.candle], center: () => centerX, spacing: 24, y })
+    if (bars.length < detail.bars.length) {
+      const edge = spacing * bars.length
+      line(ctx, edge, 0, edge, height, '#9db3fd', [2, 3])
+    }
+  }
   if (dip) {
     ctx.fillStyle = '#f36b7e1f'
     ctx.fillRect(center(dip.from) - spacing / 2, 0, center(dip.to) - center(dip.from) + spacing, height)
@@ -131,6 +144,7 @@ export function renderBucket(canvas, detail, dip = null) {
     ctx.fillRect(center(gapStart) - spacing / 2, 0, center(bars[i].time) - center(gapStart), height)
   }
   candles(ctx, { visible: bars, center, spacing, y })
+  if (replay && !dip) return
   const points = dip ? [[dip.from, dip.start, up], [dip.to, dip.end, down]]
     : [[detail.highTime, stats.high, up], [detail.lowTime, stats.low, down]]
   if (dip) line(ctx, center(dip.from), y(dip.start), center(dip.to), y(dip.end), '#ff96a4', [3, 3])

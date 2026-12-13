@@ -11,7 +11,7 @@ With no credentials the server generates BTC/USD and ETH/USD prices with deliber
 ### Try it in two minutes
 
 1. On **15m**, choose **Measure** and drag across a move. The comparison shows how much of the decline is hidden by sampling closes every 15 minutes. Switch to **1h** to compare again over the same timestamps. **View JSON** checks the selection against a versioned server snapshot.
-2. Click **Find hidden dip** below the chart. A rising candle can still contain a large decline. X-ray shades the minutes from peak close to trough close. Click **Back to trace**, then **Widest candle** and **X-ray** to see the first observed high and low instead. Order within one minute is unknown.
+2. Click **Find hidden dip** below the chart or open `/?lens=dip` to start with a day of 15-minute candles. Choose **Replay** or drag the slider. The bar on the right rebuilds the selected candle minute by minute. X-ray shades the worst decline between closes so far. The main chart and JSON keep showing the full result. Click **Back to trace**, then **Widest candle** and **X-ray** to see the first observed high and low. Order within one minute is unknown.
 3. Open **Engine lab**. A separate WebSocket delivers a generated sequence with a duplicate, a late trade and a two-minute gap. It closes with code 1012. The same client transport used for live quotes reconnects and receives repaired history. The six checks use the public chart interface. The lab does not interrupt the market subscription.
 
 ## Embed the library

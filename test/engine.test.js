@@ -1,10 +1,30 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Series, Viewport, analyze, priceScale, movingAverage, frame, rangeData, measure } from '../public/lens/core.js'
+import { Series, Viewport, analyze, priceScale, movingAverage, frame, rangeData, measure, replayBucket } from '../public/lens/core.js'
 import { parseHistory } from '../feed.js'
 
 const bar = (time, close, revision = 0) => ({ time, open: close, high: close, low: close, close, revision })
 const history = n => Array.from({ length: n }, (_, i) => bar(i * 60, i + 1))
+
+test('replay uses only revealed prices and finishes at the original grouped candle', () => {
+  const s = new Series()
+  s.setHistory([100, 105, 99, 101, 108, 120].map((close, i) => bar(i * 60, close)))
+  s.setInterval(300)
+  const detail = s.inspectBucket(0)
+  const peak = replayBucket(detail, 2)
+  assert.equal(peak.drawdown, null)
+  assert.equal(peak.candle.low, 100)
+  const trough = replayBucket(detail, 3)
+  assert.deepEqual(trough.candle, { time: 0, open: 100, high: 105, low: 99, close: 99 })
+  assert.equal(trough.change, -0.01)
+  assert.equal(trough.drawdown.change, -6 / 105)
+  const final = replayBucket(detail, 5)
+  assert.deepEqual({ ...final.candle, revision: 0 }, s.data[0])
+  assert.deepEqual(final.drawdown, detail.stats.drawdown)
+  assert.equal(replayBucket(detail, 1).candle.high, 100)
+  assert.throws(() => replayBucket(detail, 0), RangeError)
+  assert.throws(() => replayBucket(detail, 6), RangeError)
+})
 
 test('UTC time series strings and descending snapshots normalize in ascending order', () => {
   const series = new Series()

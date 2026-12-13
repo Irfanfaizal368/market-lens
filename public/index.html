@@ -38,7 +38,8 @@
     </section>
     <section id="panel">
       <div class="tools">
-        <div id="timeframes" class="group" aria-label="Candle interval">
+        <div id="timeframes" class="group" role="group" aria-label="Candle interval">
+          <span class="tool-label">Interval</span>
           <button data-step="60">1m</button><button data-step="300">5m</button>
           <button data-step="900" aria-pressed="true">15m</button><button data-step="3600">1h</button>
         </div>
@@ -75,18 +76,25 @@
         <div><small>Time to recover</small><b id="recovery"></b></div>
       </div>
       <div id="inside" hidden>
-        <div><b id="bucketTitle"></b><small>Hover or tap a candle</small></div>
+        <div><b id="bucketTitle"></b><small id="bucketHint">Hover or tap a candle</small></div>
         <canvas id="path" aria-label="One-minute candles inside the inspected bar"></canvas>
         <div><b id="order"></b><small id="bucketStats"></small></div>
       </div>
+      <div id="playback" hidden>
+        <button id="play" type="button">Replay</button>
+        <input id="minute" type="range" min="1" step="1" aria-label="Minute in the highlighted candle">
+        <output id="progress" for="minute" aria-live="off"></output>
+      </div>
       <div class="foot">
-        <div class="group ranges">
+        <div class="group ranges" role="group" aria-label="Time range">
+          <span class="tool-label">Range</span>
           <button data-range="3600">1H</button><button data-range="21600">6H</button>
           <button data-range="86400">1D</button><button data-range="0">All</button>
         </div>
         <span id="count"></span>
         <div class="spacer"></div>
-        <button id="jump" hidden>Jump to latest →</button>
+        <button id="jump" hidden>Latest →</button>
+        <button id="dip" aria-pressed="false" title="Find the biggest one-minute close decline inside a rising candle">Find hidden dip</button>
         <time id="clock"></time>
       </div>
     </section>
@@ -113,7 +121,6 @@
     <div id="detail" hidden>
       <span id="explain"></span>
       <div id="actions">
-        <button id="dip" aria-pressed="false" title="Find the biggest one-minute close decline inside a rising candle">Find hidden dip</button>
         <button id="viewData">View JSON</button><button id="focus">Focus interval</button>
       </div>
     </div>
@@ -130,7 +137,8 @@
       <h3>Candle X-ray</h3>
       <p>See the minutes inside a larger candle without leaving your position. Starting from 1m opens 15m. The times show the first observed high and low. If both happened in the same minute their order is unknown.</p>
       <h3>Find hidden dip</h3>
-      <p>Scan visible rising candles for the largest decline between one-minute closes inside a single candle. Only closed candles with all minutes present qualify. Ties go to the earliest candle. The shaded section in X-ray marks the fall from peak close to trough close. Move off the chart to return to the result.</p>
+      <p>Scan visible rising candles for the largest decline between one-minute closes inside a single candle. Only closed candles with all minutes present qualify. Ties go to the earliest candle. X-ray stays on the result and shades the fall from peak close to trough close.</p>
+      <p>Choose Replay or drag the slider to rebuild the candle one minute at a time. The candle on the right combines the minutes shown so far. The main chart and JSON show the full result. Times mark the start of each minute in UTC.</p>
       <h3>Widest candle</h3>
       <p>Find the largest observed high-to-low range among closed candles. A later candle confirms closure. Ties favor the earliest candle. Turn on X-ray to see the underlying minutes. View JSON gives an agent the same calculation.</p>
       <h3>Gap inspector</h3>

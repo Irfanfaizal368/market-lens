@@ -30,6 +30,8 @@ export interface View {
   to: number
   interval: number
   follow: boolean
+  /** True when all retained candles are visible. */
+  fullHistory: boolean
   stats: {
     count: number
     high: number | null

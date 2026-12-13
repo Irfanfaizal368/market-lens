@@ -1,4 +1,5 @@
 import { createChart } from './lens/index.js'
+import { LIVE_FRACTION, replayBucket } from './lens/core.js'
 import { stamp, hhmm, renderBucket } from './lens/render.js'
 import { connect } from './stream.js'
 
@@ -10,17 +11,29 @@ function percent(value) {
   return (value > 0 ? '+' : '') + (value * 100).toFixed(2) + '%'
 }
 const pressed = (button, active) => button.setAttribute('aria-pressed', String(active))
-let lens = 'trace', interval = 900, focusRange, lastTime, connection, clock, currentView
+const openDip = new URLSearchParams(location.search).get('lens') === 'dip'
+let lens = openDip ? 'dip' : 'trace'
+let interval = 900, focusRange, lastTime, connection, clock, currentView
 let version
 const compact = matchMedia('(max-width: 650px)')
-const defaultCount = () => compact.matches ? 48 : 96 / 0.92
+const ranges = document.querySelectorAll('[data-range]')
+const countForSpan = span => span / interval / LIVE_FRACTION
+const defaultCount = () => compact.matches && !openDip ? 48 : countForSpan(86400)
+
+function activeSpan(view) {
+  if (!view?.follow || view.selection || !view.stats.count) return null
+  const seconds = (view.to - view.from) * LIVE_FRACTION
+  for (const button of ranges) {
+    const span = Number(button.dataset.range)
+    if (Math.abs(span - seconds) < 0.001) return span
+  }
+  return view.fullHistory ? 0 : null
+}
 document.querySelector('dl').classList.add('mobile')
 
 function inspect(bar, time) {
-  if (!el('inside').hidden) {
-    const match = lens === 'dip' ? currentView.dip : currentView.stats.widest
-    const target = time == null && (lens === 'widest' || lens === 'dip') ? match : bar
-    showBucket(target)
+  if (!el('inside').hidden && lens !== 'dip') {
+    showBucket(time == null && lens === 'widest' ? currentView.stats.widest : bar)
   }
   el('when').textContent = time == null ? 'OHLC' : stamp(time) + ' UTC'
   const target = el('ohlc')
@@ -44,24 +57,96 @@ function inspect(bar, time) {
   })
 }
 
+const minute = el('minute')
+const candleChange = document.createElement('b')
+const candleDip = document.createElement('b')
+let replayTime, replayTimer
+
+function pauseReplay() {
+  clearTimeout(replayTimer)
+  replayTimer = undefined
+  el('play').textContent = minute.value === minute.max ? 'Replay' : 'Resume'
+}
+
+function resetReplay() {
+  pauseReplay()
+  replayTime = undefined
+  el('playback').hidden = true
+}
+
+function drawReplay(detail) {
+  if (detail.bars.length !== Number(minute.max)) return resetReplay()
+  const position = minute.valueAsNumber
+  const replay = replayBucket(detail, position)
+  renderBucket(el('path'), detail, replay)
+  const time = hhmm(replay.bars.at(-1).time)
+  const drop = replay.drawdown
+  const complete = position === detail.bars.length
+  const progress = time + ' UTC · ' + position + '/' + minute.max
+  el('progress').textContent = progress
+  minute.setAttribute('aria-valuetext', progress)
+  el('order').textContent = complete && drop
+    ? 'Peak ' + hhmm(drop.from) + ' → Trough ' + hhmm(drop.to)
+    : 'Close ' + price(replay.candle.close)
+  candleChange.textContent = percent(replay.change)
+  candleChange.className = replay.change >= 0 ? 'positive' : 'negative'
+  candleDip.textContent = percent(drop?.change ?? 0)
+  candleDip.className = drop ? 'negative' : ''
+  if (complete) pauseReplay()
+}
+
+function advanceReplay() {
+  const detail = chart.inspectBucket(replayTime)
+  minute.valueAsNumber = minute.value === minute.max ? 1 : minute.valueAsNumber + 1
+  drawReplay(detail)
+  if (replayTime == null || minute.value === minute.max) return
+  el('play').textContent = 'Pause'
+  const drop = detail.stats.drawdown
+  const time = detail.bars[minute.valueAsNumber - 1].time
+  const highlight = time === drop?.from || time === drop?.to
+  replayTimer = setTimeout(advanceReplay, highlight ? 1100 : Math.min(800, 6500 / detail.bars.length))
+}
+
+el('play').onclick = () => {
+  if (replayTimer) pauseReplay()
+  else if (replayTime != null) advanceReplay()
+}
+minute.oninput = () => {
+  pauseReplay()
+  if (replayTime != null) drawReplay(chart.inspectBucket(replayTime))
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseReplay()
+})
+
 function showBucket(bar) {
   const detail = bar ? chart.inspectBucket(bar.time) : null
-  const dip = currentView.dip
-  const drop = dip && bar?.time === dip.time ? dip.drawdown : null
-  renderBucket(el('path'), detail, drop)
   if (!detail?.bars.length) {
-    el('bucketTitle').textContent = lens === 'dip' && !dip ? 'No qualifying candle' : 'No observations'
+    resetReplay()
+    renderBucket(el('path'), null)
+    el('bucketTitle').textContent = lens === 'dip' ? 'No qualifying candle' : 'No observations'
+    if (lens === 'dip') el('bucketHint').textContent = 'Try a wider range'
     el('order').textContent = ''
     el('bucketStats').textContent = ''
     return
   }
   const { from, to, highTime, lowTime, stats } = detail
   el('bucketTitle').textContent = hhmm(from) + ' – ' + hhmm(to) + ' UTC'
-  if (drop) {
-    el('order').textContent = 'Peak ' + hhmm(drop.from) + ' → Trough ' + hhmm(drop.to)
-    el('bucketStats').textContent = 'Candle ' + percent(dip.change) + ' · Dip ' + percent(drop.change)
+  if (lens === 'dip') {
+    if (replayTime !== from) {
+      replayTime = from
+      const duration = interval === 3600 ? '1h' : interval / 60 + 'm'
+      el('bucketHint').textContent = '1m bars → ' + duration + ' candle'
+      el('bucketStats').replaceChildren('Candle ', candleChange, ' · Dip ', candleDip)
+      minute.max = detail.bars.length
+      minute.value = minute.max
+      pauseReplay()
+    }
+    el('playback').hidden = false
+    drawReplay(detail)
     return
   }
+  renderBucket(el('path'), detail)
   const high = 'High ' + hhmm(highTime), low = 'Low ' + hhmm(lowTime)
   let order = highTime < lowTime ? high + ' → ' + low : low + ' → ' + high
   if (highTime === lowTime) order = 'High & low in same minute'
@@ -167,6 +252,8 @@ function updateSummary(view) {
   el('change').textContent = percent(change)
   el('change').className = change >= 0 ? 'positive' : 'negative'
   el('count').textContent = count + ' bars in view'
+  const span = activeSpan(view)
+  for (const button of ranges) pressed(button, Number(button.dataset.range) === span)
   el('jump').hidden = follow
   el('drop').textContent = drawdown ? percent(drawdown.change) : count ? 'No decline' : '—'
   el('spread').textContent = widest ? '$' + price(widest.spread) : '—'
@@ -179,6 +266,7 @@ function updateSummary(view) {
   if (lens === 'trace') return showRisk(view)
   if (lens === 'widest' || lens === 'dip') {
     const target = lens === 'dip' ? view.dip : widest
+    if (lens === 'dip') showBucket(target)
     el('focus').hidden = !target
     if (!target) {
       el('explain').textContent = lens === 'dip'
@@ -211,6 +299,7 @@ function updateSummary(view) {
 }
 
 function chooseInterval(value) {
+  if (interval !== value) resetReplay()
   el('dip').hidden = value === 60
   if (value === 60) {
     if (lens === 'dip') activateLens('trace')
@@ -235,14 +324,19 @@ el('xray').onclick = () => {
 }
 
 for (const button of document.querySelectorAll('[data-step]')) {
-  button.onclick = () => chooseInterval(Number(button.dataset.step))
+  button.onclick = () => {
+    const span = activeSpan(currentView)
+    chooseInterval(Number(button.dataset.step))
+    if (span === 0) chart.follow(Number.MAX_SAFE_INTEGER)
+    else if (span && span / interval >= 8) chart.follow(countForSpan(span))
+  }
 }
-for (const button of document.querySelectorAll('[data-range]')) {
+for (const button of ranges) {
   button.onclick = () => {
     if (currentView?.selection) chart.clearSelection()
     const span = Number(button.dataset.range)
-    if (span && span / interval < 8) chooseInterval(60)
-    chart.follow(span ? span / interval / 0.92 : Number.MAX_SAFE_INTEGER)
+    if (span && span / interval < 8) chooseInterval(span === 3600 ? 300 : 900)
+    chart.follow(span ? countForSpan(span) : Number.MAX_SAFE_INTEGER)
   }
 }
 for (const type of ['candles', 'line']) {
@@ -260,10 +354,12 @@ function endMeasure() {
 }
 function activateLens(key) {
   endMeasure()
+  resetReplay()
   lens = key
   if (lens !== 'widest') showXray(lens === 'dip')
   chart.setSeries({ lens })
   el('dip').textContent = lens === 'dip' ? 'Back to trace' : 'Find hidden dip'
+  el('bucketHint').textContent = lens === 'dip' ? '' : 'Hover or tap a candle'
   for (const button of lenses) pressed(el(button), lens === button)
 }
 el('measure').onclick = () => {
@@ -341,6 +437,7 @@ el('copyUrl').onclick = async () => {
 
 function showDialog(api) {
   if (api && !version) return
+  pauseReplay()
   el('controls').hidden = api
   el('developer').hidden = !api
   if (api) {
@@ -387,6 +484,7 @@ function status(label) {
 
 function start() {
   connection?.()
+  resetReplay()
   endMeasure()
   const symbol = el('symbol').value
   const bitcoin = symbol === 'BTC/USD'
@@ -424,6 +522,7 @@ function resume() {
 }
 el('symbol').onchange = start
 window.addEventListener('pagehide', event => {
+  resetReplay()
   verification?.abort()
   clearInterval(clock)
   connection?.()

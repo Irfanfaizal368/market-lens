@@ -3,7 +3,7 @@ import { render, crosshair, selectionBand } from './render.js'
 
 function snapshot(f) {
   return { from: f.from, to: f.to, interval: f.interval, follow: f.follow,
-    selection: f.selection && { ...f.selection },
+    fullHistory: f.fullHistory, selection: f.selection && { ...f.selection },
     dip: structuredClone(f.dip),
     stats: structuredClone(f.stats), gaps: structuredClone(f.gaps), risk: structuredClone(f.risk) }
 }
