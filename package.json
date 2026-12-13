@@ -1,0 +1,17 @@
+{
+  "name": "market-lens",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "engines": { "node": ">=22" },
+  "exports": {
+    ".": { "types": "./public/lens/index.d.ts", "default": "./public/lens/index.js" },
+    "./core": "./public/lens/core.js"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "bench": "node bench.js"
+  },
+  "dependencies": { "ws": "^8.18.3" }
+}

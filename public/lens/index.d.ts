@@ -1,0 +1,48 @@
+export interface Candle {
+  /** Start of bucket in UTC Unix seconds */
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+  revision?: number
+}
+export interface Tick { time: number; price: number; sequence?: number }
+export interface View {
+  from: number
+  to: number
+  interval: number
+  follow: boolean
+  stats: {
+    count: number
+    high: number | null
+    low: number | null
+    change: number | null
+    drawdown: null | { change: number; from: number; to: number; start: number; end: number }
+  }
+  gaps: { from: number; to: number; missing: number }[]
+}
+export interface Config {
+  baseInterval?: number
+  capacity?: number
+  visibleBars?: number
+  precision?: number
+  autoSize?: boolean
+  label?: string
+  onView?: (view: View) => void
+  onInspect?: (bar: Candle | null, time: number | null) => void
+}
+export interface Chart {
+  setHistory(history: Candle[], options?: { preserveView?: boolean }): void
+  setSeries(options: { type?: 'candles' | 'line'; averages?: number[]; lens?: 'trace' | 'gaps' | null }): void
+  push(input: Tick | Candle): boolean
+  setTimeframe(seconds: number): void
+  setRange(from: number, to: number): void
+  pan(fraction: number): void
+  zoom(factor: number, anchor?: number): void
+  follow(count?: number): void
+  resize(width?: number, height?: number): void
+  inspect(): View & { bars: Candle[]; averages: { period: number; points: { time: number; close: number }[] }[] }
+  destroy(): void
+}
+export function createChart(container: HTMLElement, config?: Config): Chart

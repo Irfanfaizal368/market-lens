@@ -1,0 +1,177 @@
+@font-face {
+  font-family: Inter;
+  src: url('/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --panel: #10151e;
+  --rule: #262e3b;
+  --muted: #95a2b5;
+  --white: #edf2fc;
+  --accent: #92aaff;
+  --up: #2ac7a2;
+  --down: #f36b7e;
+  font: 14px Inter, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--white);
+  background: #090d13;
+}
+* { box-sizing: border-box }
+body, dl, dd { margin: 0 }
+[hidden] { display: none !important }
+button, select { font: inherit; color: inherit; cursor: pointer; background: none; border: none }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0 8px;
+  color: #aeb9ca;
+  font-weight: 530;
+  font-size: 13px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+button:hover { background: #1c2431; color: white }
+button[aria-pressed=true] { background: #233359; color: #a2b7ff }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; flex: none }
+.spacer { flex: 1 }
+.separator { width: 1px; height: 20px; background: var(--rule); margin: 0 7px }
+header, .brand, .quote, .ticker, dl, .tools, .group, #legend, #ohlc, .foot, #detail {
+  display: flex;
+  align-items: center;
+}
+header {
+  height: 66px;
+  border-bottom: 1px solid #1d2430;
+  padding: 0 max(3vw, (100vw - 1560px) / 2);
+  gap: 10px;
+}
+.brand { gap: 10px; font-size: 20px; font-weight: 690; letter-spacing: -.8px }
+#status { font-size: 12px; color: #edbd72; display: flex; align-items: center; gap: 9px }
+#status::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 50%; box-shadow: 0 0 0 4px color-mix(in srgb,currentColor 11%,transparent) }
+#status.live, .positive { color: var(--up) }
+#status.error, .negative { color: var(--down) }
+#help svg { width: 20px; height: 20px }
+main {
+  width: min(94%, 1560px);
+  min-height: calc(100svh - 66px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 22px;
+}
+.quote { gap: 30px; min-height: clamp(90px,12vh,124px) }
+.ticker { gap: 14px }
+.coin { display: grid; place-items: center; background: #f79820; color: white; font: bold 29px Arial; width: 44px; height: 44px; transform: rotate(12deg); border-radius: 50% }
+.coin.eth { background: #6478de; transform: none }
+.symbol { display: flex; align-items: center; position: relative; width: fit-content }
+.symbol select { appearance: none; padding: 0 24px 0 0; font-size: 21px; font-weight: 650; letter-spacing: -.6px }
+.symbol svg { position: absolute; right: 0; color: var(--muted); pointer-events: none }
+option { background: var(--panel) }
+small, dt { display: block; font-size: 12px; color: var(--muted) }
+small { margin-top: 5px }
+.latest { padding-left: 30px; border-left: 1px solid var(--rule) }
+.latest strong { font-size: 25px; line-height: 1.1; font-weight: 620; letter-spacing: -.65px }
+dl { gap: clamp(24px, 4vw, 84px) }
+dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
+#panel, .insight { background: var(--panel); border: 1px solid var(--rule); border-radius: 14px }
+#panel { flex: 1; display: flex; flex-direction: column; min-height: 430px; overflow: hidden }
+#panel.expanded { position: fixed; inset: 0; z-index: 2; border-radius: 0; min-height: 0 }
+.tools { height: 56px; border-bottom: 1px solid var(--rule); padding: 0 15px; gap: 8px }
+.group { gap: 3px }
+#timeframes button { min-width: 40px }
+#sma svg { color: var(--accent) }
+#legend { gap: 18px; padding: 0 20px; height: 40px; font-size: 12px; color: var(--muted) }
+#when { white-space: nowrap }
+#ohlc { gap: 16px }
+#ohlc b { font-weight: 520; margin-left: 5px }
+#plot { position: relative; flex: 1; min-height: 0; margin: 0 6px 0 12px; overflow: hidden; contain: strict }
+.foot { height: 46px; padding: 0 14px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 12px; gap: 12px }
+.foot button { font-size: 12px; height: 28px }
+#count { border-left: 1px solid var(--rule); padding-left: 18px }
+#jump { color: var(--accent); background: #1b2944 }
+#analysis { margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px }
+.insight {
+  --tint: #be9bff;
+  height: 88px;
+  gap: 15px;
+  padding: 0 22px;
+  text-align: left;
+  justify-content: start;
+  white-space: normal;
+}
+#gaps { --tint: #efb866 }
+.insight:hover, .insight[aria-pressed=true] { border-color: var(--tint); background: color-mix(in srgb,var(--tint) 6%,var(--panel)); color: var(--white) }
+.badge { background: color-mix(in srgb,var(--tint) 12%,transparent); color: var(--tint); padding: 10px; border-radius: 11px; display: flex }
+.badge svg { height: 21px; width: 21px }
+.metric { color: #adb9cb; font-size: 13px }
+.metric strong { display: block; font-size: 17px; margin-top: 5px; color: var(--white); font-weight: 600; letter-spacing: -.35px }
+.insight canvas { margin-left: auto; width: 25%; max-width: 135px; height: 36px }
+.arrow { margin-left: 10px; color: #8592a8 }
+.insight[aria-pressed=true] .arrow { transform: rotate(90deg); color: var(--tint) }
+#detail { padding: 12px 8px 0; gap: 12px; color: #c6d1df; font-size: 13px; line-height: 1.55 }
+#focus { margin-left: auto; color: var(--accent); background: #1b2944 }
+dialog { width: min(540px,94vw); background: #111822; color: var(--white); padding: 28px; border: 1px solid #344053; border-radius: 16px }
+dialog::backdrop { background: #000a }
+dialog form { float: right }
+dialog button { font-size: 24px }
+dialog p { line-height: 1.65; color: #b9c3d3 }
+dialog h2 { margin: 5px 0 16px; letter-spacing: -.6px }
+dialog h3 { font-size: 15px; margin: 24px 0 0 }
+dialog a { display: inline-block; margin: 0 14px 8px 0; color: var(--accent) }
+pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; color: #addcd5; font-size: 12px; border-radius: 7px; max-height: 240px }
+@media(max-width: 840px) {
+  dl div:not(:first-child), #count { display: none }
+  .insight { padding: 0 14px; gap: 10px }
+  .arrow { margin: 0 }
+  .quote { gap: 20px }
+  .latest { padding-left: 20px }
+  #legend { padding: 0 10px; gap: 12px }
+  #ohlc { gap: 10px }
+}
+@media(max-width: 650px) {
+  header { height: 54px; gap: 4px }
+  .brand { font-size: 17px; gap: 7px }
+  .brand img { width: 26px; height: 26px }
+  #status { font-size: 11px; gap: 6px }
+  #api span, .zoom, .tools .separator, .badge, .arrow, #when, .latest small, dl { display: none }
+  main { min-height: calc(100svh - 54px); padding-bottom: 12px }
+  .ticker { gap: 8px }
+  .coin { width: 32px; height: 32px; font-size: 21px }
+  .quote { min-height: 78px; gap: 5px }
+  .quote .spacer { display: none }
+  .symbol select { font-size: 17px }
+  .latest { margin-left: auto; padding: 0; border: none }
+  .latest strong { font-size: 20px }
+  dl.mobile { display: block; position: absolute; right: 3%; margin-top: 32px }
+  dl.mobile dt { display: none }
+  dl.mobile dd { text-align: right; font-size: 12px }
+  .latest { margin-bottom: 18px }
+  .tools, .foot { padding: 0 5px; gap: 1px }
+  .tools { height: 48px }
+  .tools button, #timeframes button, .foot button { min-width: 30px; padding: 0 5px; font-size: 12px }
+  .group { gap: 0 }
+  #sma svg { display: none }
+  #legend { height: 35px; padding: 0 6px; font-size: clamp(9px,2.65vw,12px) }
+  #ohlc { width: 100%; justify-content: space-between; gap: 1px }
+  #ohlc b { margin-left: 2px }
+  #panel { min-height: 360px }
+  #plot { margin: 0 0 0 3px }
+  #analysis { margin-top: 10px; gap: 8px }
+  .insight { height: 84px; align-items: start; flex-direction: column; justify-content: center; gap: 6px; padding: 0 12px }
+  .metric { font-size: 12px }
+  .metric strong { font-size: 15px; margin-top: 2px }
+  .insight canvas { margin: 0; width: 100%; height: 20px }
+  .foot { height: 38px; font-size: 11px; padding-right: 10px }
+  #jump:not([hidden]) + time { display: none }
+}
+@media(max-width: 370px) {
+  #help, #sma, header .separator { display: none }
+  #status { margin: 0 7px }
+}

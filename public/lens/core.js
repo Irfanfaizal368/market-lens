@@ -1,0 +1,250 @@
+// All timestamps are Unix seconds. A candle occupies [time, time + interval).
+export const clamp = (value, min, max) => Math.max(min, Math.min(max, value))
+export const bucket = (time, step) => Math.floor(time / step) * step
+
+export function lowerBound(bars, time) {
+  let left = 0
+  let right = bars.length
+  while (left < right) {
+    const mid = (left + right) >>> 1
+    if (bars[mid].time < time) left = mid + 1
+    else right = mid
+  }
+  return left
+}
+
+function positiveInt(value) {
+  return Number.isSafeInteger(value) && value > 0
+}
+
+function validateTime(time) {
+  if (!Number.isFinite(time) || time < 0 || time > 8640000000000)
+    throw new RangeError('Expected a UTC timestamp in seconds')
+}
+
+function candle(input, step) {
+  const { time, open, high, low, close, revision = 0 } = input
+  validateTime(time)
+  if (time % step || ![open, high, low, close].every(Number.isFinite) ||
+      high < Math.max(open, close) || low > Math.min(open, close) ||
+      !Number.isSafeInteger(revision) || revision < 0)
+    throw new RangeError('Invalid OHLC, alignment or revision')
+  return { time, open, high, low, close, revision }
+}
+
+// A bounded raw store. No tick log: event ordering needs only the two endpoints.
+export class Series {
+  constructor(step = 60, capacity = 50000) {
+    if (!positiveInt(step) || !positiveInt(capacity)) throw new RangeError('Invalid series size')
+    this.step = step
+    this.capacity = capacity
+    this.bars = []
+    this.clocks = new Map()
+    this.interval = step
+    this.grouped = []
+  }
+
+  setHistory(history) {
+    const byTime = new Map()
+    for (const input of history) {
+      const bar = candle(input, this.step)
+      const previous = byTime.get(bar.time)
+      if (!previous || previous.revision <= bar.revision) byTime.set(bar.time, bar)
+    }
+    this.bars = Array.from(byTime.values()).sort((a, b) => a.time - b.time).slice(-this.capacity)
+    this.clocks.clear()
+    this.grouped = this.aggregate(this.interval)
+  }
+
+  get data() {
+    return this.interval === this.step ? this.bars : this.grouped
+  }
+
+  setInterval(interval) {
+    if (!positiveInt(interval) || interval % this.step) throw new RangeError('Expected a multiple of the base interval')
+    if (this.interval === interval) return
+    this.interval = interval
+    this.grouped = this.aggregate(interval)
+  }
+
+  aggregate(interval) {
+    if (this.step === interval) return []
+    const result = []
+    for (const bar of this.bars) {
+      const time = bucket(bar.time, interval)
+      const last = result.at(-1)
+      if (last?.time === time) merge(last, bar)
+      else result.push({ ...bar, time })
+    }
+    return result
+  }
+
+  refreshGroup(time) {
+    if (this.interval === this.step) return
+    const start = bucket(time, this.interval)
+    const at = lowerBound(this.grouped, start)
+    let pos = lowerBound(this.bars, start)
+    let result
+    while (pos < this.bars.length && this.bars[pos].time < start + this.interval) {
+      const bar = this.bars[pos++]
+      if (result) merge(result, bar)
+      else result = { ...bar, time: start }
+    }
+    const replace = this.grouped[at]?.time === start ? 1 : 0
+    if (result) this.grouped.splice(at, replace, result)
+    else if (replace) this.grouped.splice(at, 1)
+  }
+
+  push(input) {
+    validateTime(input.time)
+    const time = bucket(input.time, this.step)
+    if (this.bars.length === this.capacity && time < this.bars[0].time) return false
+    const at = lowerBound(this.bars, time)
+    const old = this.bars[at]?.time === time ? this.bars[at] : null
+    let next
+    if ('price' in input) {
+      const { price, sequence = 0 } = input
+      if (!Number.isFinite(price) || !Number.isSafeInteger(sequence)) throw new RangeError('Invalid tick')
+      const stamp = [input.time, sequence]
+      const clock = this.clocks.get(time) ?? { first: old ? [time, -Infinity] : stamp, last: stamp }
+      const before = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+      const earlier = before(stamp, clock.first)
+      const later = !this.clocks.has(time) || before(clock.last, stamp)
+      next = {
+        time, open: !old || earlier ? price : old.open,
+        high: Math.max(old?.high ?? price, price), low: Math.min(old?.low ?? price, price),
+        close: later ? price : old.close, revision: (old?.revision ?? 0) + 1
+      }
+      if (earlier) clock.first = stamp
+      if (later) clock.last = stamp
+      this.clocks.set(time, clock)
+      if (old && ['open', 'close', 'high', 'low'].every(key => old[key] === next[key])) return false
+    } else {
+      next = candle(input, this.step)
+      if (old && (next.revision < old.revision ||
+        (next.revision === old.revision && (next.revision > 0 ||
+          ['open', 'close', 'high', 'low'].every(key => old[key] === next[key]))))) return false
+      this.clocks.delete(time)
+    }
+    this.bars.splice(at, old ? 1 : 0, next)
+    if (this.bars.length > this.capacity) {
+      const dropped = this.bars.shift()
+      this.clocks.delete(dropped.time)
+      this.refreshGroup(dropped.time)
+    }
+    this.refreshGroup(time)
+    return true
+  }
+
+  // Empty leading/trailing space outside known history isn't a gap.
+  gaps(from, to) {
+    const result = []
+    let index = Math.max(1, lowerBound(this.bars, from))
+    while (index < this.bars.length) {
+      const start = this.bars[index - 1].time + this.step
+      const end = this.bars[index++].time
+      if (start >= to) break
+      if (end > start && end > from) result.push({ from: start, to: end, missing: (end - start) / this.step })
+      if (end >= to) break
+    }
+    return result
+  }
+}
+
+function merge(group, bar) {
+  group.high = Math.max(group.high, bar.high)
+  group.low = Math.min(group.low, bar.low)
+  group.close = bar.close
+}
+
+// Measure on consecutive observed closes, never infer a high/low ordering within a bar.
+export function analyze(bars) {
+  let peak, drawdown = null, high = -Infinity, low = Infinity
+  for (const bar of bars) {
+    high = Math.max(high, bar.high)
+    low = Math.min(low, bar.low)
+    if (!peak || bar.close >= peak.close) peak = bar
+    if (peak.close <= 0) continue
+    const drop = (bar.close - peak.close) / peak.close
+    if (drop < (drawdown?.change ?? 0)) {
+      drawdown = { change: drop, from: peak.time, to: bar.time, start: peak.close, end: bar.close }
+    }
+  }
+  const open = bars[0]?.open
+  const change = open ? (bars.at(-1).close - open) / Math.abs(open) : null
+  return { count: bars.length, high: bars.length ? high : null, low: bars.length ? low : null, change, drawdown }
+}
+
+export function movingAverage(data, start, end, period, step) {
+  const points = []
+  let total = 0, streak = 0
+  for (let i = Math.max(0, start - period + 1); i < end; i++) {
+    if (i && data[i].time - data[i - 1].time !== step) {
+      total = 0
+      streak = 0
+    }
+    total += data[i].close
+    if (++streak > period) total -= data[i - period].close
+    if (streak >= period) points.push({ time: data[i].time, close: total / period })
+  }
+  return points
+}
+
+export function priceScale(low, high, height, precision) {
+  const minTick = 10 ** -precision
+  const padding = Math.max((high - low) * 0.12, Math.abs(high) * 0.00005, minTick * 3)
+  const raw = (high - low + 2 * padding) / Math.max(2, Math.floor(height / 62))
+  const power = 10 ** Math.floor(Math.log10(raw))
+  const step = Math.max(minTick, [1, 2, 2.5, 5, 10].find(n => n * power >= raw) * power)
+  const min = low - padding, max = high + padding
+  const ticks = []
+  const start = Math.ceil(min / step)
+  for (let i = 0; i < 100 && (start + i) * step <= max; i++) ticks.push((start + i) * step)
+  return { min, max, ticks, y: price => height * (max - price) / (max - min),
+    price: y => max - y / height * (max - min) }
+}
+
+export class Viewport {
+  constructor(count = 100) {
+    this.count = count
+    this.end = 0
+    this.follow = true
+  }
+
+  sync(series) {
+    const { data, interval } = series
+    const last = data.at(-1)?.time ?? 0
+    const first = data[0]?.time ?? 0
+    this.count = clamp(this.count, 8, Math.max(8, (last - first) / interval + 1) / 0.92)
+    this.span = this.count * interval
+    this.limit = last + interval + this.span * 0.08
+    this.end = this.follow ? this.limit : clamp(this.end, Math.min(this.limit, first + this.span), this.limit)
+    this.start = this.end - this.span
+  }
+
+  move(series, fraction) {
+    this.end += fraction * this.span
+    this.follow = this.end >= this.limit - 1e-6
+    this.sync(series)
+  }
+
+  zoom(series, factor, anchor = 0.5) {
+    const pivot = this.start + this.span * anchor
+    this.count *= factor
+    this.sync(series)
+    const end = pivot + this.span * (1 - anchor)
+    if (!this.follow || anchor < 0.9) {
+      this.follow = end >= this.limit - 1e-6
+      this.end = end
+      this.sync(series)
+    }
+  }
+
+  focus(series, from, to) {
+    this.count = (to - from) / series.interval
+    this.follow = false
+    this.sync(series)
+    this.end = (from + to + this.span) / 2
+    this.sync(series)
+  }
+}
