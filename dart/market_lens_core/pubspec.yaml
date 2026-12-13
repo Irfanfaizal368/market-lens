@@ -1,0 +1,4 @@
+name: market_lens_core
+description: Framework-free Dart port of MarketLens core calculations.
+environment:
+  sdk: ^3.0.0

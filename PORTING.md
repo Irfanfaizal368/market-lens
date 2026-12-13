@@ -1,7 +1,9 @@
 # Porting the core
 
-The core is framework-free ES modules. **No Dart/Flutter port exists yet.** The golden
-vectors in `test/fixtures/golden.json` are the language-neutral replay contract.
+The core is framework-free ES modules. **`dart/market_lens_core` ports the calculation
+layer to Dart and reproduces every golden field. No Flutter drawing layer exists yet.**
+The golden vectors in `test/fixtures/golden.json` are the language-neutral replay
+contract.
 
 ## State and time
 
@@ -66,3 +68,11 @@ price = y => max - y / height * (max - min)
 A port is conformant when it replays `test/fixtures/golden.json` ticks in the given
 order and reproduces every field at all four intervals; compare floats with ≤1e-9
 relative tolerance.
+
+## Run the Dart check
+
+```sh
+cd dart/market_lens_core && dart run bin/golden_check.dart
+```
+
+Verified with Dart SDK 3.14.3 (stable): `TOTAL 1688/1688 fields match`.

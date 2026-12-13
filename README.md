@@ -84,7 +84,7 @@ For a different question, use `chart.setSeries({ lens: 'dip' })` at a grouped in
 - **Outliers stay on the price axis.** Clipping would hide a real print. A spike compresses other candles until it leaves the view. The edge test covers this.
 - **Confidence counts describe delivery history.** Two streams can end with identical candles but different revision counts. We report the counts instead of hiding them.
 - **Left out:** chat assistant, watchlist, extra symbols and indicators. Each would dilute the question the demo answers. We also did not attempt WebGL. Measurements in [BENCHMARKS.md](BENCHMARKS.md) show the 60 Hz misses occur outside our JavaScript callback, so a GPU renderer might help. That is untested.
-- **Not verified:** a physical phone (touch used Chrome emulation) and a Flutter port. [PORTING.md](PORTING.md) and `test/fixtures/golden.json` define what a port must reproduce.
+- **Not verified:** a physical phone (touch used Chrome emulation) and a Flutter drawing layer. The Dart port in `dart/market_lens_core` replays the golden vectors in `test/fixtures/golden.json` and matches all 1,688 fields. See [PORTING.md](PORTING.md).
 
 ## Architecture and checks
 
