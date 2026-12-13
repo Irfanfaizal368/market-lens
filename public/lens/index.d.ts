@@ -8,7 +8,8 @@ export interface Candle {
   revision?: number
 }
 export interface Tick { time: number; price: number; sequence?: number }
-export interface Drawdown { change: number; from: number; to: number; start: number; end: number }
+interface Confidence { revisedMinutes: number; gapMinutes: number; provisionalLast: boolean }
+export interface Drawdown { change: number; from: number; to: number; start: number; end: number; confidence: Confidence }
 export interface Selection { from: number; to: number }
 export interface Measurement {
   from: number
@@ -38,12 +39,12 @@ export interface View {
     low: number | null
     change: number | null
     drawdown: Drawdown | null
-    widest: null | { time: number; high: number; low: number; spread: number }
+    widest: null | { time: number; high: number; low: number; spread: number; confidence: Confidence }
   }
   gaps: { from: number; to: number; missing: number }[]
   risk: Measurement | null
   /** Deepest base close decline in a complete rising candle when the dip lens is active. */
-  dip: { time: number; high: number; low: number; change: number; drawdown: Drawdown } | null
+  dip: { time: number; high: number; low: number; change: number; drawdown: Drawdown; confidence: Confidence } | null
   selection: Selection | null
 }
 export interface Config {

@@ -18,7 +18,7 @@
   <main>
     <a href="/">← MarketLens</a>
     <h1>Browser benchmark</h1>
-    <p>50,000 generated bars · 180-bar viewport · SMA 20 · Drawdown trace. Keep this tab visible. Each animation frame applies a tick and pans the chart through history.</p>
+    <p>100,000 generated bars · 180-bar viewport · SMA 20 · Drawdown trace. Keep this tab visible. Each animation frame applies a tick and pans the chart through history.</p>
     <section id="stage"></section>
     <output id="result" aria-live="polite"></output>
     <button id="run">Run benchmark</button>
@@ -26,12 +26,36 @@
   </main>
   <script type="module">
     import { createChart } from './lens/index.js'
+    import { Series, hiddenDip } from './lens/core.js'
 
     const stage = document.querySelector('#stage')
     const out = document.querySelector('#result')
     const run = document.querySelector('#run')
     const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
     let chart
+
+    function percentiles(samples) {
+      samples.sort((a, b) => a - b)
+      const at = fraction => samples[Math.ceil(samples.length * fraction) - 1]
+      return 'p50 ' + at(0.5).toFixed(3) + ' ms · p95 ' + at(0.95).toFixed(3) + ' ms'
+    }
+
+    function timeScans(bars) {
+      const series = new Series(60, bars.length)
+      series.setHistory(bars)
+      series.setInterval(900)
+      const visible = series.data.slice(-96)
+      const samples = []
+      // Batch scans to resolve sub-millisecond timings with the browser clock.
+      for (let batch = 0; batch < 110; batch++) {
+        const start = performance.now()
+        for (let i = 0; i < 100; i++) {
+          if (!hiddenDip(series, visible)) throw new Error('Expected a dip in the fixture')
+        }
+        if (batch >= 10) samples.push((performance.now() - start) / 100)
+      }
+      return percentiles(samples)
+    }
 
     async function benchmark() {
       chart?.destroy()
@@ -43,33 +67,45 @@
       }
       await nextFrame()
       const remaining = stage.childElementCount
-      const bars = Array.from({ length: 50000 }, (_, i) => {
+      const bars = Array.from({ length: 100000 }, (_, i) => {
         const open = 100 + 2 * Math.sin(i / 12) + Math.cos(i / 6)
         const close = open + Math.sin(i * 0.83) * 0.7
         return { time: i * 60, open, close, high: Math.max(open, close) + 0.2, low: Math.min(open, close) - 0.2 }
       })
-      chart = createChart(stage, { visibleBars: 180 })
+      chart = createChart(stage, { capacity: bars.length, visibleBars: 180 })
       const start = performance.now()
       chart.setHistory(bars)
       const load = performance.now() - start
       chart.setSeries({ averages: [20], lens: 'trace' })
       chart.pan(-1)
       await nextFrame()
-      out.textContent = 'Measuring 120 frames…'
+      out.textContent = 'Measuring 300 frames…'
       const durations = []
+      const work = []
       let last = performance.now()
-      for (let i = 0; i < 140; i++) {
-        chart.push({ time: 3000000 + i, price: 100 + Math.sin(i) })
+      for (let i = 0; i < 330; i++) {
+        if (document.hidden) throw new Error('Keep this tab visible and run again.')
+        let paintStart
+        requestAnimationFrame(() => { paintStart = performance.now() })
+        const tickStart = performance.now()
+        chart.push({ time: bars.length * 60 + i, price: 100 + Math.sin(i) })
         chart.pan(-0.012)
+        const update = performance.now() - tickStart
         await nextFrame()
         const now = performance.now()
-        if (i >= 20) durations.push(now - last)
+        if (i >= 30) {
+          durations.push(now - last)
+          work.push(update + (now - paintStart))
+        }
         last = now
       }
-      durations.sort((a,b) => a - b)
+      const count = chart.inspect().bars.length
+      const scan = timeScans(bars)
       out.textContent = [
         'History load · ' + load.toFixed(1) + ' ms',
-        'Frame interval · median ' + durations[60].toFixed(1) + ' ms · p95 ' + durations[113].toFixed(1) + ' ms',
+        'Frame interval (' + count + ' visible) · ' + percentiles(durations),
+        'Update + Canvas callback · ' + percentiles(work),
+        'Hidden dip (96 visible 15m bars, batch means) · ' + scan,
         '100 mount / destroy cycles · ' + remaining + ' remaining elements · ' + callbacks + ' late callbacks'
       ].join('\n')
     }

@@ -285,7 +285,10 @@ export function createChart(container, config = {}) {
     clearSelection() { select(null) },
     setHistory(history, { preserveView = false } = {}) {
       if (destroyed) return
-      series.setHistory(history)
+      // Raw tick hosts can backfill around locally observed prices. Candle-only
+      // hosts (including the relay) send complete authoritative snapshots.
+      if (preserveView && series.clocks.size) series.reconcile(history)
+      else series.setHistory(history)
       if (!preserveView) {
         view = new Viewport(config.visibleBars ?? 110)
         options.selection = null
@@ -326,11 +329,13 @@ export function createChart(container, config = {}) {
       schedule()
     },
     push(input) {
-      if (destroyed || !series.push(input)) return false
+      if (destroyed) return false
+      const changed = series.push(input)
+      if (!series.updatedBar) return false
       const previousEnd = view.end
       view.sync(series)
       schedule(true, previousEnd === view.end)
-      return true
+      return changed
     },
     inspectBucket(time) { return series.inspectBucket(time) },
     measure(from, to) { return measure(series, from, to) },

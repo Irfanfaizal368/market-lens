@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createFeed } from '../feed.js'
+import { Series, measure } from '../public/lens/core.js'
 
 function mockSockets() {
   const sockets = []
@@ -46,6 +47,33 @@ test('relay recovers after a disconnect, repairs missing history and deduplicate
   relay.close()
   t.mock.timers.tick(90000)
   assert.equal(sockets.length, 2)
+})
+
+test('confidence survives JSON snapshots and late updates without mutating older versions', async t => {
+  const minute = 1800000000
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: (minute + 20) * 1000 })
+  const { Socket, sockets } = mockSockets()
+  const client = new Series()
+  const symbol = 'BTC/USD'
+  const relay = createFeed('fixture', (_, message) => {
+    if (message.type === 'bar') client.push(JSON.parse(JSON.stringify(message.bar)))
+  }, { Socket, load: async () => [] })
+  t.after(() => relay.close())
+  sockets[0].emit('open')
+  await Promise.resolve()
+  const send = (timestamp, price) => sockets[0].emit('message', JSON.stringify({ event: 'price', symbol, timestamp, price }))
+  send(minute - 120, 10)
+  send(minute - 60, 8)
+  send(minute, 9)
+  const old = relay.snapshot(symbol)
+  send(minute - 59, 4)
+  const read = series => measure(series, minute - 120, minute + 60).drawdown.confidence
+  const restored = new Series()
+  restored.setHistory(JSON.parse(JSON.stringify(relay.snapshot(symbol).bars)))
+  assert.deepEqual(read(restored), { revisedMinutes: 1, gapMinutes: 0, provisionalLast: true })
+  assert.deepEqual(read(client), read(restored))
+  restored.setHistory(old.bars)
+  assert.equal(read(restored).revisedMinutes, 0)
 })
 
 test('minute-stamped price changes remain live while old, replayed or silent quotes do not', async t => {

@@ -19,7 +19,11 @@ console.log(chart.measure(0, 180), chart.inspectBucket(60))
 // On unmount, unsubscribe from your data source and call chart.destroy().
 ```
 
-Use UTC Unix seconds. Bar starts align to the base interval. History is sorted and copied. Use `setHistory(bars, { preserveView: true })` for a repaired snapshot. Push ticks with a sequence number to order same-time trades, or push complete candles with increasing positive revisions to correct history. The host owns the stream.
+Use UTC Unix seconds. Bar starts align to the base interval. History is sorted and copied. The host owns the stream.
+
+- `setHistory(bars)` replaces history. With `preserveView: true`, a host with retained raw tick clocks can merge a partial repair. An overlapping unversioned candle supplies the open, combines extremes and retains the tick close. Candle-only hosts supply a complete repaired snapshot.
+- `push(tick)` orders by time, sequence (default zero) and finally price. Give same-time trades distinct sequences to specify the actual order. Identical triples are duplicates. Each retained minute keeps its distinct tick identities until replacement or eviction. The revision advances once per distinct tick, even if the prices stay the same and the method returns false. Use increasing positive revisions for authoritative candle corrections.
+- The `confidence` on drawdown covers the measured observations. Hidden dip and widest candle use the winning bucket. `revisedMinutes` counts corrected closed minutes once, `gapMinutes` measures missing time inside known history and `provisionalLast` flags inclusion of the forming candle. Revision provenance depends on arrival order. A fresh OHLC snapshot alone cannot establish when corrections occurred.
 
 The container resizes automatically. For manual sizing set `autoSize: false` and call `resize(width, height)`. Use `chart.inspect()` to read the visible candles, `chart.setRange(from, to)` to focus the viewport, and `chart.follow()` to resume following. Measurements use half-open, base-aligned time ranges. Multiply fractional changes by 100 for percentages.
 

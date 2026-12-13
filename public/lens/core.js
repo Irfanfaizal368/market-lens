@@ -32,7 +32,28 @@ function candle(input, step) {
   return { time, open, high, low, close, revision }
 }
 
-// A bounded raw store. No tick log: event ordering needs only the two endpoints.
+function samePrices(a, b) {
+  return a.open === b.open && a.close === b.close && a.high === b.high && a.low === b.low
+}
+
+// Price is a deterministic last tie-breaker when the source provides no unique order.
+function before(a, b) {
+  return a[0] < b[0] || (a[0] === b[0] && (a[1] < b[1] || (a[1] === b[1] && a[2] < b[2])))
+}
+
+function normalize(history, step) {
+  const byTime = new Map()
+  const revised = new Set()
+  for (const input of history) {
+    const bar = candle(input, step)
+    const previous = byTime.get(bar.time)
+    if (previous && previous.revision > bar.revision) continue
+    byTime.set(bar.time, bar)
+    if (input.revised) revised.add(bar.time)
+  }
+  return { byTime, revised }
+}
+
 export class Series {
   constructor(step = 60, capacity = 50000) {
     if (!positiveInt(step) || !positiveInt(capacity)) throw new RangeError('Invalid series size')
@@ -40,42 +61,50 @@ export class Series {
     this.capacity = capacity
     this.bars = []
     this.clocks = new Map()
+    this.revised = new Set()
     this.interval = step
     this.grouped = []
   }
 
   setHistory(history) {
-    const byTime = new Map()
-    for (const input of history) {
-      const bar = candle(input, this.step)
-      const previous = byTime.get(bar.time)
-      if (!previous || previous.revision <= bar.revision) byTime.set(bar.time, bar)
-    }
+    this.replace(normalize(history, this.step))
+  }
+
+  replace({ byTime, revised }) {
     this.bars = Array.from(byTime.values()).sort((a, b) => a.time - b.time).slice(-this.capacity)
+    this.revised = new Set([...revised].filter(time => time >= this.bars[0]?.time))
+    // The final snapshot candle may still receive closing trades, even if a
+    // later minute's raw tick arrives first.
+    this.formingSnapshot = this.bars.at(-1)?.time
+    this.updatedBar = null
     this.clocks.clear()
     this.grouped = this.aggregate(this.interval)
   }
 
   // History is authoritative before cutoff. Merge a partial snapshot with ticks
   // observed during the round trip, retaining their ordering clocks.
-  reconcile(history, cutoff) {
+  reconcile(history, cutoff = -Infinity) {
     const merged = new Map(this.bars.map(bar => [bar.time, bar]))
     const active = new Map(this.clocks)
-    for (const input of history) {
-      const fresh = candle(input, this.step)
+    const { byTime, revised } = normalize(history, this.step)
+    const latest = this.bars.at(-1)?.time
+    for (const fresh of byTime.values()) {
       const current = merged.get(fresh.time)
-      if (fresh.time >= cutoff && current && active.has(fresh.time)) {
+      const clock = active.get(fresh.time)
+      if (cutoff === -Infinity && current && fresh.revision && fresh.revision <= current.revision) continue
+      if (fresh.time >= cutoff && clock && !fresh.revision) {
         fresh.high = Math.max(fresh.high, current.high)
         fresh.low = Math.min(fresh.low, current.low)
         fresh.close = current.close
-        fresh.revision = current.revision + 1
-        active.set(fresh.time, { first: [fresh.time, -Infinity], last: active.get(fresh.time).last })
+        fresh.revision = samePrices(fresh, current) ? current.revision : current.revision + 1
+        active.set(fresh.time, { ...clock, first: [fresh.time, -Infinity] })
       } else {
         active.delete(fresh.time)
       }
+      if (current && fresh.time < latest && !samePrices(current, fresh)) revised.add(fresh.time)
       merged.set(fresh.time, fresh)
     }
-    this.setHistory(merged.values())
+    this.replace({ byTime: merged, revised: new Set([...this.revised, ...revised]) })
     for (const [time, clock] of active) {
       if (time >= this.bars[0]?.time) this.clocks.set(time, clock)
     }
@@ -90,7 +119,7 @@ export class Series {
     const from = bucket(time, this.interval)
     const to = from + this.interval
     const bars = this.bars.slice(lowerBound(this.bars, from), lowerBound(this.bars, to))
-    const stats = analyze(bars, this.bars.at(-1)?.time)
+    const stats = analyze(bars, this.bars.at(-1)?.time, this)
     const highTime = bars.find(b => b.high === stats.high)?.time ?? null
     const lowTime = bars.find(b => b.low === stats.low)?.time ?? null
     return { from, to, step: this.step, highTime, lowTime, stats, bars: bars.map(b => ({ ...b })) }
@@ -132,6 +161,7 @@ export class Series {
   }
 
   push(input) {
+    this.updatedBar = null
     validateTime(input.time)
     const time = bucket(input.time, this.step)
     if (this.bars.length === this.capacity && time < this.bars[0].time) return false
@@ -141,13 +171,18 @@ export class Series {
     if ('price' in input) {
       const { price, sequence = 0 } = input
       if (!Number.isFinite(price) || !Number.isSafeInteger(sequence)) throw new RangeError('Invalid tick')
-      const stamp = [input.time, sequence]
-      const historical = old && !this.clocks.has(time) && at < this.bars.length - 1
+      const stamp = [input.time, sequence, price]
+      const historical = old && !this.clocks.has(time) && time !== this.formingSnapshot
       const clock = this.clocks.get(time) ?? {
         first: old ? [time, -Infinity] : stamp,
-        last: historical ? [time + this.step, Infinity] : stamp
+        last: historical ? [time + this.step, Infinity] : stamp,
+        seen: new Set()
       }
-      const before = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+      // Count unique inputs, not intermediate OHLC changes, so revisions also
+      // converge. Identity sets expire with their minute or an authoritative repair.
+      const identity = stamp.join(':')
+      if (clock.seen.has(identity)) return false
+      clock.seen.add(identity)
       const earlier = before(stamp, clock.first)
       const later = (!this.clocks.has(time) && !historical) || before(clock.last, stamp)
       next = {
@@ -158,22 +193,27 @@ export class Series {
       if (earlier) clock.first = stamp
       if (later) clock.last = stamp
       this.clocks.set(time, clock)
-      if (old && ['open', 'close', 'high', 'low'].every(key => old[key] === next[key])) return false
     } else {
       next = candle(input, this.step)
       if (old && (next.revision < old.revision ||
-        (next.revision === old.revision && (next.revision > 0 ||
-          ['open', 'close', 'high', 'low'].every(key => old[key] === next[key]))))) return false
+        (next.revision === old.revision && (next.revision > 0 || samePrices(old, next))))) return false
       this.clocks.delete(time)
+      if (time >= (this.bars.at(-1)?.time ?? 0)) this.formingSnapshot = time
     }
+    // Revision numbers also advance on live updates. Only changed, previously
+    // closed prices count as corrections, and only once per base interval.
+    const changed = !old || !samePrices(old, next)
+    if (input.revised || (old && changed && at < this.bars.length - 1)) this.revised.add(time)
     this.bars.splice(at, old ? 1 : 0, next)
     if (this.bars.length > this.capacity) {
       const dropped = this.bars.shift()
       this.clocks.delete(dropped.time)
+      this.revised.delete(dropped.time)
       this.refreshGroup(dropped.time)
     }
     this.refreshGroup(time)
-    return true
+    this.updatedBar = next
+    return changed || !('price' in input)
   }
 
   // Empty leading/trailing space outside known history isn't a gap.
@@ -197,8 +237,28 @@ function merge(group, bar) {
   group.close = bar.close
 }
 
+// Count underlying observations, even when a grouped candle hides an internal gap.
+// Clip to known history so empty space beyond its edges never becomes missing data.
+function confidence({ bars, step, revised }, from, to, provisionalLast) {
+  const start = Math.max(from, bars[0].time)
+  const end = Math.min(to, bars.at(-1).time + step)
+  const left = lowerBound(bars, start)
+  const right = lowerBound(bars, end)
+  let corrected = 0
+  if (revised?.size) {
+    for (let i = left; i < right; i++) {
+      if (revised.has(bars[i].time)) corrected++
+    }
+  }
+  return {
+    revisedMinutes: corrected * step / 60,
+    gapMinutes: (end - start - (right - left) * step) / 60,
+    provisionalLast
+  }
+}
+
 // Measure on consecutive observed closes, never infer a high/low ordering within a bar.
-export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
+export function analyze(bars, provisionalTime = bars.at(-1)?.time, source = { bars, step: 60 }, width = source.step) {
   let peak, drawdown = null, widest = null, high = -Infinity, low = Infinity
   for (const bar of bars) {
     high = Math.max(high, bar.high)
@@ -217,6 +277,11 @@ export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
   }
   const open = bars[0]?.open
   const change = open ? (bars.at(-1).close - open) / Math.abs(open) : null
+  if (drawdown) {
+    const last = bars.at(-1).time
+    drawdown.confidence = confidence(source, bars[0].time, last + width, last === provisionalTime)
+  }
+  if (widest) widest.confidence = confidence(source, widest.time, widest.time + width, false)
   return { count: bars.length, high: bars.length ? high : null, low: bars.length ? low : null,
     change, drawdown, widest }
 }
@@ -225,7 +290,8 @@ export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
 export function replayBucket(detail, count) {
   if (!positiveInt(count) || count > detail.bars.length) throw new RangeError('Invalid replay position')
   const bars = detail.bars.slice(0, count)
-  const { high, low, change, drawdown } = analyze(bars)
+  const { high, low, change, drawdown } = analyze(bars, bars.at(-1).time, { bars, step: detail.step })
+  if (drawdown && count === detail.bars.length) drawdown.confidence = { ...detail.stats.drawdown.confidence }
   const candle = { time: detail.from, open: bars[0].open, high, low, close: bars.at(-1).close }
   return { bars, candle, change, drawdown }
 }
@@ -244,9 +310,9 @@ export function hiddenDip(series, visible) {
     const end = start + count
     // Timestamps are unique and aligned, so a full bucket has exactly count slots.
     if (bars[end - 1]?.time !== bar.time + interval - step) continue
-    const { drawdown, change } = analyze(bars.slice(start, end))
+    const { drawdown, change } = analyze(bars.slice(start, end), latest, series)
     if (drawdown && (!best || drawdown.change < best.drawdown.change)) {
-      best = { time: bar.time, high: bar.high, low: bar.low, change, drawdown }
+      best = { time: bar.time, high: bar.high, low: bar.low, change, drawdown, confidence: drawdown.confidence }
     }
   }
   return best
@@ -262,12 +328,13 @@ export function measure(series, from, to) {
   const end = lowerBound(bars, to)
   if (start === end) return null
   const samples = bars.slice(start, end)
-  const base = analyze(samples)
+  const base = analyze(samples, bars.at(-1).time, series)
   let grouped = base.drawdown
   if (interval !== step) {
     const closes = samples.filter((bar, i) => i === samples.length - 1 ||
       bucket(bar.time, interval) !== bucket(samples[i + 1].time, interval))
-    grouped = analyze(closes).drawdown
+    grouped = analyze(closes, bars.at(-1).time, series).drawdown
+    if (grouped) grouped.confidence = base.drawdown.confidence
   }
   const drop = base.drawdown
   const recovered = drop && samples.find(bar => bar.time > drop.to && bar.close >= drop.start)
@@ -374,7 +441,8 @@ export function rangeData(series, from, to, periods = [], selection) {
   else if (selection === null && visible.length) {
     risk = measure(series, visible[0].time, visible.at(-1).time + interval)
   }
-  return { visible, averages, risk, stats: analyze(visible, data.at(-1)?.time), gaps: series.gaps(from, to) }
+  const stats = analyze(visible, data.at(-1)?.time, series, interval)
+  return { visible, averages, risk, stats, gaps: series.gaps(from, to) }
 }
 
 export function frame(series, view, width, height, options, previousScale = null) {

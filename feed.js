@@ -1,6 +1,6 @@
 import WebSocket from 'ws'
 import { randomUUID } from 'node:crypto'
-import { bucket, lowerBound, Series } from './public/lens/core.js'
+import { bucket, Series } from './public/lens/core.js'
 
 const now = () => Math.floor(Date.now() / 1000)
 const capacity = 5000
@@ -64,13 +64,19 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
     capture(symbol)
   }
 
-  // Series replaces changed candles. Each version only copies references to the
-  // bounded history, so an agent can inspect the same data after the next tick.
+  // Keep arrival-dependent provenance separate from the canonical OHLC data.
+  function wireBar(store, bar) {
+    return store.revised.has(bar.time) ? { ...bar, revised: true } : bar
+  }
+
   function capture(symbol) {
     const feed = feeds.get(symbol)
     const version = randomUUID()
     const snapshot = {
-      type: 'history', version, capturedAt: now(), bars: feed.store.bars.slice(),
+      type: 'history', version, capturedAt: now(),
+      bars: feed.store.revised.size
+        ? feed.store.bars.map(bar => wireBar(feed.store, bar))
+        : feed.store.bars.slice(),
       status: feed.status, simulated: Boolean(feed.demo),
       lastQuoteAt: feed.latest || null, receivedAt: feed.lastReceived || null
     }
@@ -109,11 +115,11 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
       const delayed = !minuteStamp && feed.lastReceived - time > 30
       if (!feed.demo) setStatus(symbol, delayed ? 'Delayed' : 'Live')
     }
-    if (feed.store.push({ time, price, sequence: ++feed.sequence })) {
-      const bars = feed.store.bars
-      const bar = bars[lowerBound(bars, bucket(time, 60))]
+    feed.store.push({ time, price, sequence: ++feed.sequence })
+    const bar = feed.store.updatedBar
+    if (bar) {
       const { version } = capture(symbol)
-      publish(symbol, { type: 'bar', bar, version, status: feed.status })
+      publish(symbol, { type: 'bar', bar: wireBar(feed.store, bar), version, status: feed.status })
     }
   }
 

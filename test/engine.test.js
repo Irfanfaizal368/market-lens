@@ -5,6 +5,8 @@ import { parseHistory } from '../feed.js'
 
 const bar = (time, close, revision = 0) => ({ time, open: close, high: close, low: close, close, revision })
 const history = n => Array.from({ length: n }, (_, i) => bar(i * 60, i + 1))
+const confirmed = { revisedMinutes: 0, gapMinutes: 0, provisionalLast: false }
+const provisional = { ...confirmed, provisionalLast: true }
 
 test('replay uses only revealed prices and finishes at the original grouped candle', () => {
   const s = new Series()
@@ -60,6 +62,52 @@ test('unchanged ticks still advance the ordering clock', () => {
   s.push({ time: 30, price: 15 })
   assert.equal(s.data[0].close, 12)
   assert.equal(s.data[0].high, 15)
+})
+
+test('raw tick ties, interior prices and exact duplicates have stable OHLC and revisions', () => {
+  const ticks = [104, 100, 103, 102].map(price => ({ time: 21, price }))
+  for (const order of [ticks, ticks.toReversed()]) {
+    const s = new Series()
+    for (const tick of order) s.push(tick)
+    for (const tick of ticks) assert.equal(s.push(tick), false)
+    assert.deepEqual(s.bars, [{ time: 0, open: 100, high: 104, low: 100, close: 104, revision: 4 }])
+  }
+})
+
+test('late trades in the forming history candle converge across a minute rollover', () => {
+  const ticks = [{ time: 93, price: 12 }, { time: 129, price: 19 }]
+  for (const order of [ticks, ticks.toReversed()]) {
+    const series = new Series()
+    series.setHistory([bar(0, 15), bar(60, 10)])
+    for (const tick of order) series.push(tick)
+    series.push({ time: 20, price: 25 })
+    assert.deepEqual(series.bars.map(b => [b.high, b.close]), [[25, 15], [12, 12], [19, 19]])
+  }
+})
+
+test('client reconnect fills skipped minutes, keeps live clocks and rejects stale repairs', () => {
+  const s = new Series(60, 4)
+  s.setInterval(300)
+  s.push({ time: 2, price: 10 })
+  s.push({ time: 153, price: 14 })
+  s.push({ time: 205, price: 17 })
+  assert.deepEqual(s.gaps(0, 240), [{ from: 60, to: 120, missing: 1 }])
+  const repair = [bar(120, 11), bar(60, 13, 3), bar(60, 7, 1)]
+  s.reconcile(repair)
+  assert.deepEqual(s.gaps(0, 240), [])
+  assert.deepEqual(s.bars.map(b => b.close), [10, 13, 14, 17])
+  const first = structuredClone(s.bars)
+  s.reconcile(repair)
+  s.reconcile([bar(60, 9, 2)])
+  assert.deepEqual(s.bars, first)
+  assert.equal(s.push({ time: 153, price: 14 }), false)
+  s.push({ time: 129, price: 22 })
+  assert.equal(s.bars[2].open, 11)
+  assert.equal(s.bars[2].close, 14)
+  assert.equal(s.data[0].high, 22)
+  assert.equal(s.data[0].close, 17)
+  s.push({ time: 241, price: 20 })
+  assert.equal(s.clocks.has(0), false)
 })
 
 test('revision corrections shrink highs and replayed stale snapshots are ignored', () => {
@@ -139,7 +187,7 @@ test('retention bounds storage and incremental regrouping matches a rebuild', ()
 test('drawdown respects chronological order even when net return is positive', () => {
   const stats = analyze([100, 150, 120, 180, 90, 200].map((p, i) => bar(i * 60, p)))
   assert.equal(stats.change, 1)
-  assert.deepEqual(stats.drawdown, { change: -0.5, from: 180, to: 240, start: 180, end: 90 })
+  assert.deepEqual(stats.drawdown, { change: -0.5, from: 180, to: 240, start: 180, end: 90, confidence: provisional })
   assert.equal(analyze([]).drawdown, null)
   assert.equal(analyze(history(5)).drawdown, null)
 })
@@ -151,7 +199,7 @@ test('a rally between grouped closes can hide a decline and a full recovery', ()
   const risk = rangeData(series, 0, 600, [], null).risk
   assert.equal(risk.grouped, null)
   assert.equal(risk.hidden, 0.4)
-  assert.deepEqual(risk.drawdown, { from: 120, to: 180, change: -0.4, start: 125, end: 75 })
+  assert.deepEqual(risk.drawdown, { from: 120, to: 180, change: -0.4, start: 125, end: 75, confidence: provisional })
   assert.equal(risk.recoveredAt, 300)
   assert.equal(risk.provisional, true)
   assert.equal(risk.observed, 7)
@@ -234,7 +282,7 @@ test('widest closed candle excludes the live bucket but includes a historical ri
   const s = new Series()
   s.setHistory([bar(0, 1), { ...bar(60, 2), high: 8 }, { ...bar(120, 3), high: 20 }])
   const widest = (from, to) => rangeData(s, from, to).stats.widest
-  assert.deepEqual(widest(0, 180), { time: 60, low: 2, high: 8, spread: 6 })
+  assert.deepEqual(widest(0, 180), { time: 60, low: 2, high: 8, spread: 6, confidence: confirmed })
   assert.deepEqual(widest(0, 120), widest(0, 180))
   assert.equal(widest(120, 180), null)
   s.push(bar(180, 2))
@@ -242,7 +290,7 @@ test('widest closed candle excludes the live bucket but includes a historical ri
   s.setInterval(300)
   assert.equal(widest(0, 300), null)
   s.push(bar(300, 50))
-  assert.deepEqual(widest(0, 600), { time: 0, high: 20, low: 1, spread: 19 })
+  assert.deepEqual(widest(0, 600), { time: 0, high: 20, low: 1, spread: 19, confidence: { ...confirmed, gapMinutes: 1 } })
 })
 
 test('price transforms are invertible on flat, negative and tiny values', () => {

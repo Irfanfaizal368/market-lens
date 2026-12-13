@@ -237,10 +237,20 @@ function showRisk({ risk, selection }) {
   const times = stamp(drop.from) + ' → ' + stamp(drop.to) + ' UTC'
   let explanation = '1m closes · ' + price(drop.start) + ' → ' + price(drop.end) + ' · ' + times
   if (risk.missing) explanation += ' · Gaps may hide a larger move.'
-  if (risk.provisional) explanation += ' · Latest price provisional'
   el('explain').textContent = explanation
   const pad = Math.max(240, (drop.to - drop.from) * 0.2)
   focusRange = [drop.from - pad, drop.to + pad + 60]
+}
+
+function showConfidence(result) {
+  const badge = el('confidence')
+  const parts = []
+  const { revisedMinutes, gapMinutes, provisionalLast } = result?.confidence ?? {}
+  if (revisedMinutes) parts.push(revisedMinutes + ' revised min')
+  if (gapMinutes) parts.push(gapMinutes + ' missing min')
+  if (provisionalLast) parts.push('Latest price provisional')
+  badge.textContent = parts.join(' · ')
+  badge.hidden = parts.length === 0
 }
 
 function updateSummary(view) {
@@ -262,6 +272,7 @@ function updateSummary(view) {
   el('missing').textContent = !count && !missing ? '—' : missing ? missing + unit : 'No gaps'
   el('detail').hidden = !lens
   el('risk').hidden = lens !== 'trace'
+  showConfidence({ trace: view.risk?.drawdown, widest, dip: view.dip }[lens])
   if (!lens) return
   if (lens === 'trace') return showRisk(view)
   if (lens === 'widest' || lens === 'dip') {
