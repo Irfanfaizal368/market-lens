@@ -153,6 +153,8 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 #actions { flex: none; display: flex; margin-left: auto; gap: 6px }
 #focus { color: var(--accent); background: #1b2944 }
 #viewData { color: var(--accent) }
+#dip { color: #ffabb7; background: #321f2c }
+#dip:hover, #dip[aria-pressed=true] { background: #52293a }
 dialog { width: min(540px,94vw); background: #111822; color: var(--white); padding: 28px; border: 1px solid #344053; border-radius: 16px }
 dialog::backdrop { background: #000a }
 dialog form { float: right }
@@ -208,7 +210,7 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
 @media(max-width: 650px) {
   #lab span { display: none }
   #detail { font-size: 12px; padding-inline: 0; align-items: flex-start; flex-direction: column; gap: 4px }
-  #actions { margin-left: 0 }
+  #actions { margin-left: 0; flex-wrap: wrap }
   #actions button { font-size: 12px; padding: 0 6px }
   #inside { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px }
   #inside canvas { width: 100%; grid-row: 1; grid-column: span 2; height: 50px }

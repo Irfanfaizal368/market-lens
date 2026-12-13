@@ -164,6 +164,52 @@ test('SMA warms up from the left of the viewport and resets after a gap', () => 
   assert.deepEqual(movingAverage(data, 4, data.length, 3, 60).map(p => p.close), [4, 8, 9])
 })
 
+test('hidden dip ranks observed closes in complete rising candles and follows repairs', () => {
+  const series = new Series()
+  series.setInterval(300)
+  const prices = [
+    90, 100, 80, 100, 105,   // 20% loss, then a gain
+    80, 100, 60, 90, 110,    // 40% loss, initially missing a minute
+    100, 200, 10, 50, 90,    // red candle
+    90, 100, 80, 100, 105,   // tie, later in time
+    30, 100, 9, 40, 60       // forming until the next bucket appears
+  ]
+  const bars = prices.map((price, i) => bar(i * 60, price))
+  bars[2].low = 1
+  series.setHistory(bars.filter((_, i) => i !== 8))
+  const viewport = new Viewport(10)
+  function result() {
+    viewport.sync(series)
+    return frame(series, viewport, 800, 400, { precision: 2, averages: [], lens: 'dip' }).dip
+  }
+  assert.equal(result().time, 0)
+  assert.equal(result().drawdown.change, -0.2)
+  series.push(bars[8])
+  assert.equal(result().time, 300)
+  assert.equal(result().drawdown.change, -0.4)
+  series.push(bar(1500, 99))
+  assert.equal(result().time, 1200)
+  series.setInterval(60)
+  assert.equal(result(), null)
+})
+
+test('hidden dip stays inside the visible candles and skips incomplete history edges', () => {
+  const series = new Series()
+  const bars = history(100)
+  bars[1] = bar(60, 100)
+  bars[6] = bar(360, 90)
+  series.setHistory(bars.slice(1))
+  series.setInterval(300)
+  const v = new Viewport(8)
+  v.sync(series)
+  const read = () => frame(series, v, 600, 400, { precision: 2, averages: [], lens: 'dip' }).dip
+  assert.equal(read(), null)
+  v.move(series, -2)
+  assert.equal(read().time, 300)
+  series.push(bars[0])
+  assert.equal(read().time, 0)
+})
+
 test('widest closed candle excludes the live bucket but includes a historical right edge', () => {
   const s = new Series()
   s.setHistory([bar(0, 1), { ...bar(60, 2), high: 8 }, { ...bar(120, 3), high: 20 }])

@@ -89,17 +89,56 @@ function replay() {
   deadline = setTimeout(() => finish('Replay timed out. Check your connection and try again.'), 20000)
 }
 
-const copy = document.querySelector('#copy')
-const snippet = document.querySelector('#snippet')
-snippet.textContent = snippet.textContent.replace('./lens/index.js', new URL('/lens/index.js', location.href).href)
-copy.onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(snippet.textContent)
-    copy.textContent = 'Copied'
-  } catch {
-    copy.textContent = 'Select the code to copy'
+function copyButton(button, code) {
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent)
+      button.textContent = 'Copied'
+    } catch {
+      button.textContent = 'Select the code to copy'
+    }
   }
 }
+
+const snippet = document.querySelector('#snippet')
+snippet.textContent = snippet.textContent.replace('./lens/index.js', new URL('/lens/index.js', location.href).href)
+copyButton(document.querySelector('#copy'), snippet)
+const install = document.querySelector('#install')
+install.textContent = 'npm install ' + new URL('/market-lens.tgz', location.href).href
+copyButton(document.querySelector('#copyInstall'), install)
+
+const embed = document.querySelector('#embed')
+const preview = document.querySelector('#preview')
+const code = document.querySelector('#frameCode')
+const copyFrame = document.querySelector('#copyFrame')
+copyButton(copyFrame, code)
+function updatePreview() {
+  if (!embed.open) {
+    preview.removeAttribute('src')
+    return
+  }
+  const url = new URL('/embed.html', location.href)
+  const symbol = document.querySelector('#pair').value
+  url.search = new URLSearchParams({ symbol, interval: document.querySelector('#period').value,
+    type: document.querySelector('#style').value })
+  preview.title = symbol + ' price chart'
+  preview.src = url.href
+  document.querySelector('#openFrame').href = url.href
+  code.textContent = '<iframe title="' + preview.title + '"\n  src="' + url.href.replaceAll('&', '&amp;') +
+    '"\n  style="width:100%; height:340px; border:0">\n</iframe>'
+  copyFrame.textContent = 'Copy iframe'
+}
+embed.addEventListener('toggle', updatePreview)
+embed.addEventListener('change', updatePreview)
+function openSection() {
+  const target = document.getElementById(location.hash.slice(1))
+  if (target?.tagName === 'DETAILS') {
+    target.open = true
+    target.scrollIntoView()
+  }
+}
+window.addEventListener('hashchange', openSection)
+openSection()
 run.onclick = replay
 window.addEventListener('pagehide', () => {
   stop?.()

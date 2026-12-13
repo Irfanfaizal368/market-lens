@@ -9,6 +9,8 @@
     "./core": "./public/lens/core.js"
   },
   "scripts": {
+    "build": "npm pack ./public/lens --ignore-scripts --silent",
+    "prestart": "npm run build",
     "start": "node server.js",
     "test": "node --test",
     "bench": "node bench.js"

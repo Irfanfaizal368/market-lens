@@ -40,6 +40,8 @@ export interface View {
   }
   gaps: { from: number; to: number; missing: number }[]
   risk: Measurement | null
+  /** Deepest base close decline in a complete rising candle when the dip lens is active. */
+  dip: { time: number; high: number; low: number; change: number; drawdown: Drawdown } | null
   selection: Selection | null
 }
 export interface Config {
@@ -56,7 +58,7 @@ export interface Config {
 }
 export interface Chart {
   setHistory(history: Candle[], options?: { preserveView?: boolean }): void
-  setSeries(options: { type?: 'candles' | 'line'; averages?: number[]; lens?: 'trace' | 'gaps' | 'widest' | null }): void
+  setSeries(options: { type?: 'candles' | 'line'; averages?: number[]; lens?: 'trace' | 'gaps' | 'widest' | 'dip' | null }): void
   push(input: Tick | Candle): boolean
   /** Compare base and grouped closes on the step-aligned range [from, to). */
   measure(from: number, to: number): Measurement | null

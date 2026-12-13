@@ -103,7 +103,7 @@ function candles(ctx, f) {
   }
 }
 
-export function renderBucket(canvas, detail) {
+export function renderBucket(canvas, detail, dip = null) {
   const { clientWidth: width, clientHeight: height } = canvas
   if (!width || !height) return
   if (canvas.width !== width * 2 || canvas.height !== height * 2) {
@@ -120,6 +120,10 @@ export function renderBucket(canvas, detail) {
   const y = value => stats.high === stats.low ? height / 2
     : 9 + (height - 18) * (stats.high - value) / (stats.high - stats.low)
   line(ctx, 0, y(bars[0].open), width, y(bars[0].open), '#43516a', [3, 4])
+  if (dip) {
+    ctx.fillStyle = '#f36b7e1f'
+    ctx.fillRect(center(dip.from) - spacing / 2, 0, center(dip.to) - center(dip.from) + spacing, height)
+  }
   for (let i = 1; i < bars.length; i++) {
     const gapStart = bars[i - 1].time + step
     if (bars[i].time === gapStart) continue
@@ -127,7 +131,10 @@ export function renderBucket(canvas, detail) {
     ctx.fillRect(center(gapStart) - spacing / 2, 0, center(bars[i].time) - center(gapStart), height)
   }
   candles(ctx, { visible: bars, center, spacing, y })
-  for (const [time, value, color] of [[detail.highTime, stats.high, up], [detail.lowTime, stats.low, down]]) {
+  const points = dip ? [[dip.from, dip.start, up], [dip.to, dip.end, down]]
+    : [[detail.highTime, stats.high, up], [detail.lowTime, stats.low, down]]
+  if (dip) line(ctx, center(dip.from), y(dip.start), center(dip.to), y(dip.end), '#ff96a4', [3, 3])
+  for (const [time, value, color] of points) {
     ctx.fillStyle = color
     ctx.beginPath()
     ctx.arc(center(time), y(value), 3.5, 0, Math.PI * 2)
@@ -137,16 +144,16 @@ export function renderBucket(canvas, detail) {
   }
 }
 
-function drawWidest(ctx, f, format) {
-  const bar = f.stats.widest
+function highlightCandle(ctx, f, bar, format) {
   if (!bar) return
   const x = f.center(bar.time)
   const high = f.y(bar.high), low = f.y(bar.low)
   const halfWidth = Math.min(28, Math.max(7, f.spacing / 2))
-  ctx.fillStyle = '#82c9ff1e'
+  ctx.fillStyle = bar.drawdown ? '#ff9eaa24' : '#82c9ff1e'
   ctx.fillRect(x - halfWidth, 0, halfWidth * 2, f.bottom)
-  const tint = '#89d6ff'
-  const label = hhmm(bar.time) + ' · Δ ' + format(bar.spread)
+  const tint = bar.drawdown ? '#ff9eaa' : '#89d6ff'
+  const value = bar.drawdown ? 'Dip ' + (bar.drawdown.change * 100).toFixed(2) + '%' : 'Δ ' + format(bar.spread)
+  const label = hhmm(bar.time) + ' · ' + value
   const w = ctx.measureText(label).width + 14
   const left = clamp(x - w / 2, 0, Math.max(0, f.right - w))
   const above = high > 39 || f.bottom - low < 39
@@ -251,7 +258,8 @@ export function render(ctx, f, options) {
   else candles(ctx, f)
   f.averages.forEach(({ points }, i) => path(ctx, f, points, i ? '#ffbd74' : '#81aaff'))
   if (options.lens === 'trace') drawTrace(ctx, f)
-  if (options.lens === 'widest') drawWidest(ctx, f, options.format)
+  if (options.lens === 'widest') highlightCandle(ctx, f, f.stats.widest, options.format)
+  if (options.lens === 'dip') highlightCandle(ctx, f, f.dip, options.format)
   if (options.lens === 'gaps') gapLabels(ctx, f)
   ctx.restore()
   if (last) {

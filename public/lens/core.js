@@ -221,8 +221,29 @@ export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
     change, drawdown, widest }
 }
 
-// Both paths start and end on exactly the same observations, including when
-// a selected range cuts through the middle of a larger candle.
+// Rank only complete, closed, rising candles. A missing minute could change
+// either the measured loss or the direction of the candle.
+export function hiddenDip(series, visible) {
+  const { interval, step, bars } = series
+  if (interval === step || !visible.length) return null
+  const latest = series.data.at(-1).time
+  const count = interval / step
+  let best = null
+  for (const bar of visible) {
+    if (bar.time >= latest || bar.close <= bar.open || bar.open <= 0) continue
+    const start = lowerBound(bars, bar.time)
+    const end = start + count
+    // Timestamps are unique and aligned, so a full bucket has exactly count slots.
+    if (bars[end - 1]?.time !== bar.time + interval - step) continue
+    const { drawdown, change } = analyze(bars.slice(start, end))
+    if (drawdown && (!best || drawdown.change < best.drawdown.change)) {
+      best = { time: bar.time, high: bar.high, low: bar.low, change, drawdown }
+    }
+  }
+  return best
+}
+
+// Use one time window, even when it cuts through a larger candle.
 export function measure(series, from, to) {
   const { bars, step, interval } = series
   validateTime(from)
@@ -352,6 +373,7 @@ export function frame(series, view, width, height, options, previousScale = null
   const time = pixel => view.start + pixel / right * view.span
   const selection = options.lens === 'trace' ? options.selection ?? null : undefined
   const { visible, averages, stats, gaps, risk } = rangeData(series, view.start, view.end, options.averages, selection)
+  const dip = options.lens === 'dip' ? hiddenDip(series, visible) : null
   let low = stats.low, high = stats.high
   if (!visible.length) {
     const start = lowerBound(data, view.start)
@@ -373,7 +395,7 @@ export function frame(series, view, width, height, options, previousScale = null
     lowerBound(series.bars, Math.max(view.start - series.step, risk.drawdown.from)),
     lowerBound(series.bars, Math.min(view.end, (risk.recoveredAt ?? risk.last) + series.step))
   ) : []
-  return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible, risk, riskPath,
+  return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible, risk, riskPath, dip,
     selection: selection ?? null,
     from: view.start, to: view.end, interval, step: series.step, follow: view.follow,
     center: t => x(t + interval / 2), spacing: right / view.count }

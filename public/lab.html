@@ -37,8 +37,28 @@
     details { margin-top: 16px }
     summary { cursor: pointer; padding: 16px 18px; font-weight: 550 }
     pre { margin: 0 18px; max-height: none }
+    details p { margin: 0 18px 16px; font-size: 13px }
+    details[open] { padding-bottom: 4px }
+    details[open] summary { color: var(--accent) }
+    .settings, .links { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 0 18px 16px }
+    .links { gap: 12px 22px; font-size: 13px }
+    .settings label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted) }
+    select { background: #192434; color: var(--white); border-radius: 6px; padding: 8px }
+    .preview { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: 20px; margin: 0 18px 14px; align-items: center }
+    .preview pre { white-space: pre-wrap; overflow-wrap: anywhere }
+    .preview p, .preview pre, .preview .row { margin-inline: 0; padding-inline: 0 }
+    .preview pre { padding: 14px }
+    iframe { width: 100%; height: 340px; border: 1px solid var(--rule); border-radius: 10px }
+    .rationale { display: grid; grid-template-columns: 1fr 1fr }
+    .rationale b { color: var(--white); display: block; margin-bottom: 4px }
+    #embed { scroll-margin-top: 12px }
     @media (max-width: 860px) {
       .grid { grid-template-columns: 1fr }
+      .preview, .rationale { grid-template-columns: minmax(0,1fr) }
+      .settings { gap: 8px }
+      .settings label { flex-direction: column; align-items: start; font-size: 11px; gap: 4px }
+      select { padding: 6px }
+      .preview { gap: 12px }
       #stage { min-height: 230px }
       ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px }
       li:nth-child(2) { border: 0 }
@@ -84,6 +104,43 @@
         </ol>
       </aside>
     </div>
+    <details id="embed">
+      <summary>Embed a live chart</summary>
+      <div class="settings">
+        <label>Market<select id="pair"><option>BTC/USD</option><option>ETH/USD</option></select></label>
+        <label>Interval<select id="period">
+          <option value="60">1m</option><option value="300">5m</option>
+          <option value="900" selected>15m</option><option value="3600">1h</option>
+        </select></label>
+        <label>Style<select id="style"><option value="candles">Candles</option><option value="line">Line</option></select></label>
+      </div>
+      <div class="preview">
+        <iframe id="preview" title="Chart preview"></iframe>
+        <div>
+          <p>Paste this iframe into your site. It connects to the same market relay as the workspace. The demo host generates prices when running in simulation mode.</p>
+          <pre id="frameCode"></pre>
+          <div class="row"><a id="openFrame" target="_blank" rel="noopener">Open chart ↗</a><button id="copyFrame">Copy iframe</button></div>
+        </div>
+      </div>
+    </details>
+    <details id="library">
+      <summary>Use your own feed · JavaScript and TypeScript</summary>
+      <p>Install the standalone package in your app. It includes the Canvas renderer, core calculations and types. The host owns the data connection.</p>
+      <pre id="install"></pre>
+      <div class="row"><a href="/market-lens.tgz" download>Download package</a><button id="copyInstall">Copy command</button></div>
+      <pre>import { createChart, type Candle, type Tick } from 'market-lens'
+
+export function mount(host: HTMLElement, bars: Candle[]) {
+  const chart = createChart(host, { baseInterval: 60 })
+  chart.setHistory(bars)
+  chart.setTimeframe(900)
+  return {
+    update: (tick: Tick) =&gt; chart.push(tick),
+    dispose: () =&gt; chart.destroy()
+  }
+}</pre>
+      <div class="row"><a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a></div>
+    </details>
     <details>
       <summary>Embed a chart in plain HTML</summary>
       <pre id="snippet">&lt;div id="chart" style="height: 340px"&gt;&lt;/div&gt;
@@ -99,9 +156,28 @@
   console.log(chart.measure(0, 180))
   window.addEventListener('pagehide', () =&gt; chart.destroy(), { once: true })
 &lt;/script&gt;</pre>
-      <div class="row"><a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a><button id="copy">Copy HTML</button></div>
+      <div class="row"><span>Sample prices · UTC seconds</span><button id="copy">Copy HTML</button></div>
+      <p>Paste the example into a blank HTML page. It loads the chart from this site.</p>
     </details>
-    <p>Paste the example into a blank HTML page. It loads the chart from this site. The host application owns its data connection.</p>
+    <details id="decisions">
+      <summary>Why these chart tools?</summary>
+      <div class="rationale">
+        <p><b>Which drop disappears at 1h?</b>Measuring between two endpoints can miss a slump in the middle. Drawdown trace finds the worst peak-to-trough loss between closes, then measures it again using larger buckets. Pin a range to keep its boundaries fixed.</p>
+        <p><b>Which extreme came first?</b>Grouping keeps a long chart readable and loses the sequence inside each candle. X-ray shows the underlying minutes in place. Two extremes in one minute leave their order unknown.</p>
+        <p><b>What happened during a gap?</b>Filling gaps with the last price implies trading was flat. MarketLens marks missing minutes and breaks the minute path. The demo assumes continuous crypto trading. Exchange hours would need a session calendar.</p>
+        <p><b>Why two Canvas layers?</b>Moving the crosshair only repaints the overlay. That costs another drawing buffer. The calculation core also runs on the server, so the snapshot endpoint can reproduce the chart’s answer.</p>
+      </div>
+      <p>Design references</p>
+      <div class="links">
+        <a href="https://www.tradingview.com/support/solutions/43000516996-date-and-price-range-drawing-tools/">TradingView ranges</a>
+        <a href="https://tradingview.github.io/lightweight-charts/examples/data/whitespace">Lightweight Charts whitespace</a>
+        <a href="https://www.highcharts.com/docs/stock/data-grouping">Highcharts grouping</a>
+        <a href="https://www.amcharts.com/docs/v5/charts/xy-chart/axes/date-axis/">amCharts time axes</a>
+        <a href="https://echarts.apache.org/en/option.html#dataZoom-inside">ECharts gestures</a>
+        <a href="https://d3js.org/d3-zoom">D3 zoom</a>
+        <a href="https://github.com/leeoniya/uPlot">uPlot benchmarks</a>
+      </div>
+    </details>
   </main>
 </body>
 </html>

@@ -4,6 +4,7 @@ import { render, crosshair, selectionBand } from './render.js'
 function snapshot(f) {
   return { from: f.from, to: f.to, interval: f.interval, follow: f.follow,
     selection: f.selection && { ...f.selection },
+    dip: structuredClone(f.dip),
     stats: structuredClone(f.stats), gaps: structuredClone(f.gaps), risk: structuredClone(f.risk) }
 }
 
@@ -296,7 +297,7 @@ export function createChart(container, config = {}) {
     },
     setSeries({ type, averages, lens }) {
       if (type !== undefined && !['line', 'candles'].includes(type)) throw new RangeError('Invalid type')
-      if (lens !== undefined && ![null, 'trace', 'gaps', 'widest'].includes(lens)) throw new RangeError('Invalid lens')
+      if (lens !== undefined && ![null, 'trace', 'gaps', 'widest', 'dip'].includes(lens)) throw new RangeError('Invalid lens')
       if (averages && !averages.every(n => Number.isInteger(n) && n > 0)) throw new RangeError('Invalid period')
       if (type) options.type = type
       if (averages) options.averages = [...averages]

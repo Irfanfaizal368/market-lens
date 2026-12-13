@@ -4,13 +4,19 @@ import { extname } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createFeed, symbols } from './feed.js'
 import { replay } from './replay.js'
-import { Series, rangeData } from './public/lens/core.js'
+import { Series, rangeData, hiddenDip } from './public/lens/core.js'
+import library from './public/lens/package.json' with { type: 'json' }
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.ts': 'text/plain' }
 const files = new Map()
+const archive = library.name + '-' + library.version + '.tgz'
+const bundle = await readFile(new URL(archive, import.meta.url)).catch(error => {
+  if (error.code !== 'ENOENT') throw error
+  console.warn('Run npm run build to enable the library download.')
+})
 for (const path of ['/index.html', '/style.css', '/inter.woff2', '/OFL.txt', '/mark.svg',
-  '/app.js', '/stream.js', '/bench.html', '/lab.html', '/lab.js',
+  '/app.js', '/stream.js', '/bench.html', '/lab.html', '/lab.js', '/embed.html', '/embed.js',
   '/lens/index.js', '/lens/core.js', '/lens/render.js', '/lens/index.d.ts']) {
   files.set(path, await readFile(new URL('./public' + path, import.meta.url)))
 }
@@ -61,10 +67,13 @@ function range(params, res) {
   store.setHistory(bars)
   store.setInterval(interval)
   const { visible, stats, gaps, averages, risk } = rangeData(store, from, to, sma ? [sma] : [], selection)
-  const xray = params.get('xray') === 'widest' && stats.widest ? store.inspectBucket(stats.widest.time) : undefined
+  const mode = params.get('xray')
+  const dip = mode === 'dip' ? hiddenDip(store, visible) : null
+  const target = mode === 'widest' ? stats.widest : dip
+  const xray = target ? store.inspectBucket(target.time) : undefined
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify({ symbol, interval, from, to, version, capturedAt, simulated, status,
-    lastQuoteAt, receivedAt, stats, gaps, risk, xray, averages, bars: visible }))
+    lastQuoteAt, receivedAt, stats, gaps, risk, dip, xray, averages, bars: visible }))
 }
 
 const server = createServer((req, res) => {
@@ -72,6 +81,11 @@ const server = createServer((req, res) => {
   if (!url) return res.writeHead(400).end()
   const path = url.pathname === '/' ? '/index.html' : url.pathname
   if (path === '/health') return res.end('ok')
+  if (path === '/market-lens.tgz' && bundle) {
+    res.writeHead(200, { 'Content-Type': 'application/gzip', 'Cache-Control': 'no-cache',
+      'Content-Disposition': 'attachment; filename="' + archive + '"' })
+    return res.end(bundle)
+  }
   if (path === '/api/chart') return range(url.searchParams, res)
   if (!files.has(path)) return res.writeHead(404).end()
   if (path.startsWith('/lens/')) res.setHeader('Access-Control-Allow-Origin', '*')

@@ -4,7 +4,11 @@ import { connect } from './stream.js'
 
 const el = id => document.getElementById(id)
 const price = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format
-const percent = value => value == null ? '—' : (value > 0 ? '+' : '') + (value * 100).toFixed(2) + '%'
+function percent(value) {
+  if (value == null) return '—'
+  if (value !== 0 && Math.abs(value) < 0.00005) return value > 0 ? '<0.01% up' : '<0.01% down'
+  return (value > 0 ? '+' : '') + (value * 100).toFixed(2) + '%'
+}
 const pressed = (button, active) => button.setAttribute('aria-pressed', String(active))
 let lens = 'trace', interval = 900, focusRange, lastTime, connection, clock, currentView
 let version
@@ -14,8 +18,9 @@ document.querySelector('dl').classList.add('mobile')
 
 function inspect(bar, time) {
   if (!el('inside').hidden) {
-    const selected = time == null && lens === 'widest' ? currentView.stats.widest : null
-    showBucket(selected ?? bar)
+    const match = lens === 'dip' ? currentView.dip : currentView.stats.widest
+    const target = time == null && (lens === 'widest' || lens === 'dip') ? match : bar
+    showBucket(target)
   }
   el('when').textContent = time == null ? 'OHLC' : stamp(time) + ' UTC'
   const target = el('ohlc')
@@ -41,15 +46,22 @@ function inspect(bar, time) {
 
 function showBucket(bar) {
   const detail = bar ? chart.inspectBucket(bar.time) : null
-  renderBucket(el('path'), detail)
+  const dip = currentView.dip
+  const drop = dip && bar?.time === dip.time ? dip.drawdown : null
+  renderBucket(el('path'), detail, drop)
   if (!detail?.bars.length) {
-    el('bucketTitle').textContent = 'No observations'
+    el('bucketTitle').textContent = lens === 'dip' && !dip ? 'No qualifying candle' : 'No observations'
     el('order').textContent = ''
     el('bucketStats').textContent = ''
     return
   }
   const { from, to, highTime, lowTime, stats } = detail
   el('bucketTitle').textContent = hhmm(from) + ' – ' + hhmm(to) + ' UTC'
+  if (drop) {
+    el('order').textContent = 'Peak ' + hhmm(drop.from) + ' → Trough ' + hhmm(drop.to)
+    el('bucketStats').textContent = 'Candle ' + percent(dip.change) + ' · Dip ' + percent(drop.change)
+    return
+  }
   const high = 'High ' + hhmm(highTime), low = 'Low ' + hhmm(lowTime)
   let order = highTime < lowTime ? high + ' → ' + low : low + ' → ' + high
   if (highTime === lowTime) order = 'High & low in same minute'
@@ -165,16 +177,25 @@ function updateSummary(view) {
   el('risk').hidden = lens !== 'trace'
   if (!lens) return
   if (lens === 'trace') return showRisk(view)
-  if (lens === 'widest') {
-    el('focus').hidden = !widest
-    if (!widest) {
-      el('explain').textContent = 'No confirmed closed candle in view.'
+  if (lens === 'widest' || lens === 'dip') {
+    const target = lens === 'dip' ? view.dip : widest
+    el('focus').hidden = !target
+    if (!target) {
+      el('explain').textContent = lens === 'dip'
+        ? 'No dip found in complete rising candles. Try a wider time range.'
+        : 'No confirmed closed candle in view.'
       return
     }
-    const observed = chart.inspectBucket(widest.time).bars.length
-    el('explain').textContent = 'Widest closed candle · ' + stamp(widest.time) + ' UTC · High ' +
-      price(widest.high) + ' · Low ' + price(widest.low) + ' · ' + observed + '/' + interval / 60 + ' min observed'
-    focusRange = [widest.time - 5 * interval, widest.time + 6 * interval]
+    if (lens === 'dip') {
+      const drop = target.drawdown
+      el('explain').textContent = stamp(target.time) + ' UTC · Candle closed ' + percent(target.change) +
+        ' · 1m dip ' + percent(drop.change) + ' · ' + price(drop.start) + ' → ' + price(drop.end)
+    } else {
+      const observed = chart.inspectBucket(widest.time).bars.length
+      el('explain').textContent = 'Widest closed candle · ' + stamp(widest.time) + ' UTC · High ' +
+        price(widest.high) + ' · Low ' + price(widest.low) + ' · ' + observed + '/' + interval / 60 + ' min observed'
+    }
+    focusRange = [target.time - 5 * interval, target.time + 6 * interval]
     return
   }
   const range = gaps.reduce((max, gap) => !max || gap.missing > max.missing ? gap : max, null)
@@ -190,7 +211,9 @@ function updateSummary(view) {
 }
 
 function chooseInterval(value) {
+  el('dip').hidden = value === 60
   if (value === 60) {
+    if (lens === 'dip') activateLens('trace')
     el('inside').hidden = true
     pressed(el('xray'), false)
   }
@@ -205,6 +228,7 @@ function showXray(show) {
   chart.resize()
 }
 el('xray').onclick = () => {
+  if (lens === 'dip') return activateLens('trace')
   const show = el('inside').hidden
   if (show && lens === 'trace') activateLens('widest')
   showXray(show)
@@ -228,7 +252,7 @@ for (const type of ['candles', 'line']) {
     pressed(el('line'), type === 'line')
   }
 }
-const lenses = ['trace', 'widest', 'gaps']
+const lenses = ['trace', 'widest', 'gaps', 'dip']
 function endMeasure() {
   pressed(el('measure'), false)
   el('hint').hidden = true
@@ -237,8 +261,9 @@ function endMeasure() {
 function activateLens(key) {
   endMeasure()
   lens = key
-  if (lens !== 'widest') showXray(false)
+  if (lens !== 'widest') showXray(lens === 'dip')
   chart.setSeries({ lens })
+  el('dip').textContent = lens === 'dip' ? 'Back to trace' : 'Find hidden dip'
   for (const button of lenses) pressed(el(button), lens === button)
 }
 el('measure').onclick = () => {
@@ -250,7 +275,10 @@ el('measure').onclick = () => {
 }
 el('clear').onclick = () => chart.clearSelection()
 for (const key of lenses) {
-  el(key).onclick = () => activateLens(lens === key ? null : key)
+  el(key).onclick = () => {
+    if (lens === key) activateLens(key === 'dip' ? 'trace' : null)
+    else activateLens(key)
+  }
 }
 el('focus').onclick = () => {
   if (lens === 'gaps' || lens === 'trace') chooseInterval(60)
@@ -291,7 +319,7 @@ async function compareView(endpoint, view) {
     if (!response.ok) throw new Error('Snapshot unavailable')
     const data = await response.json()
     if (signal.aborted) return
-    const equal = ['interval', 'from', 'to', 'bars', 'stats', 'gaps', 'risk', 'xray', 'averages'].every(
+    const equal = ['interval', 'from', 'to', 'bars', 'stats', 'gaps', 'risk', 'dip', 'xray', 'averages'].every(
       key => JSON.stringify(data[key]) === JSON.stringify(view[key]))
     label.className = equal ? 'positive' : 'negative'
     label.textContent = equal
@@ -321,11 +349,12 @@ function showDialog(api) {
     const symbol = el('symbol').value
     const query = new URLSearchParams({ symbol, interval, from, to, version })
     let xray
-    if (lens === 'widest' && stats.widest) {
-      view.xray = chart.inspectBucket(stats.widest.time)
+    if (lens === 'widest' || lens === 'dip') query.set('xray', lens)
+    const target = lens === 'widest' ? stats.widest : view.dip
+    if (target) {
+      view.xray = chart.inspectBucket(target.time)
       const { from, to, highTime, lowTime, stats: minuteStats } = view.xray
       xray = { from, to, highTime, lowTime, observed: minuteStats.count }
-      query.set('xray', 'widest')
     }
     if (lens === 'trace') query.set('trace', '1')
     if (view.selection) {
@@ -338,7 +367,7 @@ function showDialog(api) {
     compareView(el('endpoint').href, view)
     const preferred = { trace: 'drawdown', widest: 'widest', gaps: 'count' }[lens] ?? 'widest'
     el('sample').textContent = JSON.stringify({
-      symbol, interval, risk: view.risk ?? undefined, xray,
+      symbol, interval, risk: view.risk ?? undefined, dip: view.dip ?? undefined, xray,
       stats: { [preferred]: stats[preferred], ...stats }, gaps,
       from, to, version, status: el('status').textContent,
       averages: averages.map(a => ({ period: a.period, last: a.points.at(-1) ?? null }))

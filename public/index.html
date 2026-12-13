@@ -17,7 +17,7 @@
     <span id="status" role="status">Connecting</span>
     <span class="separator"></span>
     <a id="lab" href="/lab.html" target="_blank" rel="noopener" title="Engine lab" aria-label="Engine lab"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Engine lab</span></a>
-    <button id="api" title="Developer API"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span>Developer API</span></button>
+    <button id="api" title="Developer API" aria-label="Developer API"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span>Developer API</span></button>
     <button id="help" title="Chart controls" aria-label="Chart controls"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.7 2.2c-.9.5-1.3 1-1.3 2.3m0 3h.01"/></svg></button>
   </header>
   <main>
@@ -112,7 +112,10 @@
     </div>
     <div id="detail" hidden>
       <span id="explain"></span>
-      <div id="actions"><button id="viewData">View JSON</button><button id="focus">Focus interval</button></div>
+      <div id="actions">
+        <button id="dip" aria-pressed="false" title="Find the biggest one-minute close decline inside a rising candle">Find hidden dip</button>
+        <button id="viewData">View JSON</button><button id="focus">Focus interval</button>
+      </div>
     </div>
   </main>
   <dialog id="modal">
@@ -126,6 +129,8 @@
       <p>Choose Measure and drag, or hold Shift while dragging. Shift + arrows adjusts a range ending at the last candle. Selection stays on the same timestamps when switching intervals. Escape clears it. Gaps can hide larger moves.</p>
       <h3>Candle X-ray</h3>
       <p>See the minutes inside a larger candle without leaving your position. Starting from 1m opens 15m. The times show the first observed high and low. If both happened in the same minute their order is unknown.</p>
+      <h3>Find hidden dip</h3>
+      <p>Scan visible rising candles for the largest decline between one-minute closes inside a single candle. Only closed candles with all minutes present qualify. Ties go to the earliest candle. The shaded section in X-ray marks the fall from peak close to trough close. Move off the chart to return to the result.</p>
       <h3>Widest candle</h3>
       <p>Find the largest observed high-to-low range among closed candles. A later candle confirms closure. Ties favor the earliest candle. Turn on X-ray to see the underlying minutes. View JSON gives an agent the same calculation.</p>
       <h3>Gap inspector</h3>
@@ -140,6 +145,8 @@
       <button id="copyUrl">Copy API link</button>
       <pre id="sample"></pre>
       <h3>Integration</h3>
+      <a href="/lab.html#embed" target="_blank" rel="noopener">Embed a live chart ↗</a>
+      <a href="/market-lens.tgz" download>Download library with TypeScript types</a>
       <a href="/lab.html" target="_blank" rel="noopener">Run feed recovery test ↗</a>
       <a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a>
       <a href="/bench.html" target="_blank" rel="noopener">Run browser benchmark ↗</a>

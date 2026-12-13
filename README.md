@@ -4,17 +4,21 @@ MarketLens is an ES module chart library with a Canvas demo, a WebSocket relay a
 
 ## Run the demo
 
-Use Node 22 or later. Run `npm ci`, then `npm start`. The default port is 3000. Set `PORT` to change it. Run `npm test` for engine and relay checks.
+Use Node 22 or later. Run `npm ci`, then `npm start`. The start script first packages the standalone chart for download. The default port is 3000. Set `PORT` to change it. Run `npm test` for engine and relay checks.
 
 With no credentials the server generates BTC/USD and ETH/USD prices with deliberate gaps and displays **Simulation**. Set the server environment variable `TWELVE_DATA_API_KEY` and restart to request one-minute history and subscribe to Twelve Data quotes. A green **Live** requires a recent tick. A working `/health` only confirms that the HTTP server is responding.
 
 ### Try it in two minutes
 
 1. On **15m**, choose **Measure** and drag across a move. The comparison shows how much of the decline is hidden by sampling closes every 15 minutes. Switch to **1h** to compare again over the same timestamps. **View JSON** checks the selection against a versioned server snapshot.
-2. Choose **Widest candle** and **X-ray**. Move off the plot to see the minute path of the widest closed candle. Hover another candle to compare. The dots mark the first observed high and low. Order within one minute is unknown.
+2. Click **Find hidden dip** below the chart. A rising candle can still contain a large decline. X-ray shades the minutes from peak close to trough close. Click **Back to trace**, then **Widest candle** and **X-ray** to see the first observed high and low instead. Order within one minute is unknown.
 3. Open **Engine lab**. A separate WebSocket delivers a generated sequence with a duplicate, a late trade and a two-minute gap. It closes with code 1012. The same client transport used for live quotes reconnects and receives repaired history. The six checks use the public chart interface. The lab does not interrupt the market subscription.
 
 ## Embed the library
+
+For a hosted chart, open **Engine lab → Embed a live chart**. Choose a symbol, interval and style, then copy the iframe. The chart connects to the host's relay. Closing the preview releases its connection.
+
+For your own data, run `npm run build` in this repo. Install the resulting archive in your app with `npm install ./market-lens-1.0.0.tgz`. The demo also serves that archive at `/market-lens.tgz`. It contains the three ES modules, declarations, package metadata and a usage guide. It has no runtime dependencies. Import `createChart` from `market-lens` or import the headless JavaScript logic from `market-lens/core`.
 
 For a quick trial, open **Engine lab → Embed a chart in plain HTML** and copy the runnable example. It imports the public modules from the server that opened the lab. Only static library assets allow cross-origin requests.
 
@@ -54,6 +58,8 @@ Use `chart.measure(from, to)` with base-aligned Unix seconds. The half-open rang
 Both calculations use the same observations, including partial edge candles. The base path uses every observed close. The grouped path takes the last observed close in each UTC bucket. Each path measures the largest percentage loss from a positive running peak. A rise from 100 to 125, fall to 75 and recovery to 130 can leave a single green candle with a 40% decline inside it. Multiply `hidden` by 100 for the difference in percentage points. Recovery is the first observed close at or above the earlier peak, timed from the trough.
 
 The newest price can change. Gaps count missing base bars between observed endpoints. A gap may hide a deeper loss or an earlier recovery. The trace breaks at missing minutes. A pinned selection fixes time boundaries while corrections and new observations can still change its values.
+
+For a different question, use `chart.setSeries({ lens: 'dip' })` at a grouped interval. `chart.inspect().dip` identifies the rising candle with the deepest decline between base closes in view. Eligible candles have a positive open, a higher close, every base bar present and a later bucket to confirm closure. Earliest wins ties. The result is null if nothing qualifies. Call `chart.inspectBucket(dip.time)` to inspect that path. Use `xray=dip` on the snapshot API to get the matching result and underlying bars.
 
 ## Product choices
 
