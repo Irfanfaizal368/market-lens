@@ -1,5 +1,5 @@
-import { Series, Viewport, clamp } from './core.js'
-import { frame, render, crosshair } from './render.js'
+import { Series, Viewport, clamp, frame } from './core.js'
+import { render, crosshair } from './render.js'
 
 function snapshot(f) {
   return { from: f.from, to: f.to, interval: f.interval, follow: f.follow,
@@ -7,7 +7,7 @@ function snapshot(f) {
 }
 
 export function createChart(container, config = {}) {
-  let series = new Series(config.baseInterval, config.capacity)
+  const series = new Series(config.baseInterval, config.capacity)
   let view = new Viewport(config.visibleBars ?? 110)
   view.sync(series)
   const precision = config.precision ?? 2
@@ -31,12 +31,12 @@ export function createChart(container, config = {}) {
   container.append(host)
   const events = new win.AbortController()
   let width = 1, height = 1, ratio = 0, pending = 0, destroyed = false
-  let current, cursor, holdTimer
+  let current, cursor, holdTimer, previousScale
   const touches = new Map()
   let inspecting = false, dragged = false
 
   function getFrame() {
-    return current ??= frame(series, view, width, height, options)
+    return current ??= frame(series, view, width, height, options, previousScale)
   }
 
   let dirty = true
@@ -47,6 +47,15 @@ export function createChart(container, config = {}) {
       dirty = false
       render(base, f, options)
       config.onView?.(snapshot(f))
+      if (destroyed) return
+      if (config.onOverview) {
+        const slots = new Map()
+        for (const bar of f.visible) {
+          const column = Math.floor(120 * (bar.time - f.from) / (f.to - f.from))
+          slots.set(column, bar)
+        }
+        config.onOverview([...slots.values()].map(({ time, close }) => ({ time, close })))
+      }
     }
     if (destroyed) return
     const hover = crosshair(overlay, f, cursor, format)
@@ -54,9 +63,11 @@ export function createChart(container, config = {}) {
     config.onInspect?.(bar ? { ...bar } : null, hover?.time ?? null)
   }
 
-  function schedule(redraw = true) {
+  function schedule(redraw = true, preserveScale = false) {
     if (destroyed) return
     if (redraw) {
+      if (!preserveScale) previousScale = null
+      else if (current) previousScale = current.scale
       current = null
       dirty = true
     }
@@ -86,17 +97,19 @@ export function createChart(container, config = {}) {
   resize()
 
   function zoom(factor, anchor = 0.5) {
-    if (!(factor > 0 && Number.isFinite(factor))) throw new RangeError('Invalid zoom')
+    if (!(factor > 0 && Number.isFinite(factor) && Number.isFinite(anchor))) throw new RangeError('Invalid zoom')
     view.zoom(series, factor, clamp(anchor, 0, 1))
     schedule()
   }
 
   function pan(fraction) {
+    if (!Number.isFinite(fraction)) throw new RangeError('Invalid pan')
     view.move(series, fraction)
     schedule()
   }
 
   function follow(count = view.count) {
+    if (!Number.isFinite(count) || count <= 0) throw new RangeError('Invalid bar count')
     view.count = count
     view.follow = true
     view.sync(series)
@@ -195,6 +208,7 @@ export function createChart(container, config = {}) {
   const api = {
     resize, zoom, pan, follow,
     setHistory(history, { preserveView = false } = {}) {
+      if (destroyed) return
       series.setHistory(history)
       if (!preserveView) view = new Viewport(config.visibleBars ?? 110)
       view.sync(series)
@@ -225,10 +239,12 @@ export function createChart(container, config = {}) {
     },
     push(input) {
       if (destroyed || !series.push(input)) return false
+      const previousEnd = view.end
       view.sync(series)
-      schedule()
+      schedule(true, previousEnd === view.end)
       return true
     },
+    inspectBucket(time) { return series.inspectBucket(time) },
     inspect() {
       const f = getFrame()
       return { ...snapshot(f), bars: structuredClone(f.visible), averages: structuredClone(f.averages) }

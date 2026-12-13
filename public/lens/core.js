@@ -56,8 +56,44 @@ export class Series {
     this.grouped = this.aggregate(this.interval)
   }
 
+  // History is authoritative before cutoff. Merge a partial snapshot with ticks
+  // observed during the round trip, retaining their ordering clocks.
+  reconcile(history, cutoff) {
+    const merged = new Map(this.bars.map(bar => [bar.time, bar]))
+    const active = new Map(this.clocks)
+    for (const input of history) {
+      const fresh = candle(input, this.step)
+      const current = merged.get(fresh.time)
+      if (fresh.time >= cutoff && current && active.has(fresh.time)) {
+        fresh.high = Math.max(fresh.high, current.high)
+        fresh.low = Math.min(fresh.low, current.low)
+        fresh.close = current.close
+        fresh.revision = current.revision + 1
+        active.set(fresh.time, { first: [fresh.time, -Infinity], last: active.get(fresh.time).last })
+      } else {
+        active.delete(fresh.time)
+      }
+      merged.set(fresh.time, fresh)
+    }
+    this.setHistory(merged.values())
+    for (const [time, clock] of active) {
+      if (time >= this.bars[0]?.time) this.clocks.set(time, clock)
+    }
+  }
+
   get data() {
     return this.interval === this.step ? this.bars : this.grouped
+  }
+
+  inspectBucket(time) {
+    validateTime(time)
+    const from = bucket(time, this.interval)
+    const to = from + this.interval
+    const bars = this.bars.slice(lowerBound(this.bars, from), lowerBound(this.bars, to))
+    const stats = analyze(bars)
+    const highTime = bars.find(b => b.high === stats.high)?.time ?? null
+    const lowTime = bars.find(b => b.low === stats.low)?.time ?? null
+    return { from, to, step: this.step, highTime, lowTime, stats, bars: bars.map(b => ({ ...b })) }
   }
 
   setInterval(interval) {
@@ -106,10 +142,14 @@ export class Series {
       const { price, sequence = 0 } = input
       if (!Number.isFinite(price) || !Number.isSafeInteger(sequence)) throw new RangeError('Invalid tick')
       const stamp = [input.time, sequence]
-      const clock = this.clocks.get(time) ?? { first: old ? [time, -Infinity] : stamp, last: stamp }
+      const historical = old && !this.clocks.has(time) && at < this.bars.length - 1
+      const clock = this.clocks.get(time) ?? {
+        first: old ? [time, -Infinity] : stamp,
+        last: historical ? [time + this.step, Infinity] : stamp
+      }
       const before = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
       const earlier = before(stamp, clock.first)
-      const later = !this.clocks.has(time) || before(clock.last, stamp)
+      const later = (!this.clocks.has(time) && !historical) || before(clock.last, stamp)
       next = {
         time, open: !old || earlier ? price : old.open,
         high: Math.max(old?.high ?? price, price), low: Math.min(old?.low ?? price, price),
@@ -215,7 +255,7 @@ export class Viewport {
     const { data, interval } = series
     const last = data.at(-1)?.time ?? 0
     const first = data[0]?.time ?? 0
-    this.count = clamp(this.count, 8, Math.max(8, (last - first) / interval + 1) / 0.92)
+    if (data.length) this.count = clamp(this.count, 8, Math.max(8, (last - first) / interval + 1) / 0.92)
     this.span = this.count * interval
     this.limit = last + interval + this.span * 0.08
     this.end = this.follow ? this.limit : clamp(this.end, Math.min(this.limit, first + this.span), this.limit)
@@ -247,4 +287,45 @@ export class Viewport {
     this.end = (from + to + this.span) / 2
     this.sync(series)
   }
+}
+
+// Include candles whose centers fall in [from, to), on both Canvas and HTTP.
+export function rangeData(series, from, to, periods = []) {
+  const { data, interval } = series
+  const start = lowerBound(data, from - interval / 2)
+  const end = lowerBound(data, to - interval / 2)
+  const visible = data.slice(start, end)
+  const averages = periods.map(period => ({
+    period, points: movingAverage(data, start, end, period, interval)
+  }))
+  return { visible, averages, stats: analyze(visible), gaps: series.gaps(from, to) }
+}
+
+export function frame(series, view, width, height, options, previousScale = null) {
+  const { data, interval } = series
+  const right = Math.max(1, width - (options.precision + 9) * 7 - 12)
+  const bottom = Math.max(1, height - 32)
+  const x = time => right * (time - view.start) / view.span
+  const time = pixel => view.start + pixel / right * view.span
+  const { visible, averages, stats, gaps } = rangeData(series, view.start, view.end, options.averages)
+  let low = stats.low, high = stats.high
+  if (!visible.length) {
+    const start = lowerBound(data, view.start)
+    const near = data[start - 1] ?? data[start]
+    low = near?.low ?? 0
+    high = near?.high ?? 1
+  }
+  for (const { points } of averages) {
+    for (const p of points) {
+      low = Math.min(low, p.close)
+      high = Math.max(high, p.close)
+    }
+  }
+  // Keep the axes still on intrabar updates until a price approaches the edge.
+  const margin = previousScale ? (previousScale.max - previousScale.min) * 0.04 : 0
+  const stable = previousScale && low >= previousScale.min + margin && high <= previousScale.max - margin
+  const scale = stable ? previousScale : priceScale(low, high, bottom, options.precision)
+  return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible,
+    from: view.start, to: view.end, interval, step: series.step, follow: view.follow,
+    center: t => x(t + interval / 2), spacing: right / view.count }
 }

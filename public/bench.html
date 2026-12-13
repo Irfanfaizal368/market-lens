@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MarketLens • Browser benchmark</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    main { width: min(94%, 1100px); padding: 24px 0 }
+    section { height: clamp(250px,45vh,450px); overflow: hidden; border-radius: 12px }
+    p { color: var(--muted); line-height: 1.6 }
+    output { padding: 18px 0; white-space: pre-line; line-height: 1.8 }
+    button { background: #233359; color: #a2b7ff; align-self: start }
+    a { color: var(--accent) }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/">← MarketLens</a>
+    <h1>Browser benchmark</h1>
+    <p>50,000 generated bars · 180-bar viewport · SMA 20 · Drawdown trace. Keep this tab visible. Each animation frame applies a tick and pans the chart through history.</p>
+    <section id="stage"></section>
+    <output id="result" aria-live="polite"></output>
+    <button id="run">Run benchmark</button>
+    <p>Timing includes the browser’s frame scheduling and varies with screen refresh rate, tab visibility and device load. The cleanup check counts residual chart elements and callbacks after destruction. Use a heap profiler to measure retained memory.</p>
+  </main>
+  <script type="module">
+    import { createChart } from './lens/index.js'
+
+    const stage = document.querySelector('#stage')
+    const out = document.querySelector('#result')
+    const run = document.querySelector('#run')
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    let chart
+
+    async function benchmark() {
+      chart?.destroy()
+      out.textContent = 'Checking lifecycle…'
+      let callbacks = 0
+      for (let i = 0; i < 100; i++) {
+        const instance = createChart(stage, { onView: () => callbacks++ })
+        instance.destroy()
+      }
+      await nextFrame()
+      const remaining = stage.childElementCount
+      const bars = Array.from({ length: 50000 }, (_, i) => {
+        const open = 100 + 2 * Math.sin(i / 12) + Math.cos(i / 6)
+        const close = open + Math.sin(i * 0.83) * 0.7
+        return { time: i * 60, open, close, high: Math.max(open, close) + 0.2, low: Math.min(open, close) - 0.2 }
+      })
+      chart = createChart(stage, { visibleBars: 180 })
+      const start = performance.now()
+      chart.setHistory(bars)
+      const load = performance.now() - start
+      chart.setSeries({ averages: [20], lens: 'trace' })
+      chart.pan(-1)
+      await nextFrame()
+      out.textContent = 'Measuring 120 frames…'
+      const durations = []
+      let last = performance.now()
+      for (let i = 0; i < 140; i++) {
+        chart.push({ time: 3000000 + i, price: 100 + Math.sin(i) })
+        chart.pan(-0.012)
+        await nextFrame()
+        const now = performance.now()
+        if (i >= 20) durations.push(now - last)
+        last = now
+      }
+      durations.sort((a,b) => a - b)
+      out.textContent = [
+        'History load · ' + load.toFixed(1) + ' ms',
+        'Frame interval · median ' + durations[60].toFixed(1) + ' ms · p95 ' + durations[113].toFixed(1) + ' ms',
+        '100 mount / destroy cycles · ' + remaining + ' remaining elements · ' + callbacks + ' late callbacks'
+      ].join('\n')
+    }
+    run.onclick = async () => {
+      run.disabled = true
+      try { await benchmark() }
+      catch (error) { out.textContent = error.message }
+      finally { run.disabled = false }
+    }
+    run.click()
+  </script>
+</body>
+</html>

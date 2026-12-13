@@ -48,6 +48,7 @@
         </div>
         <span class="separator"></span>
         <button id="sma" title="20-bar simple moving average" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 16c5 0 5-12 10-7s6 2 10-4M2 21c5 0 5-12 10-7s6 2 10-4"/></svg><span>SMA 20</span></button>
+        <button id="xray" title="Inspect the one-minute path inside a candle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4m-10 0H3v-4M8 10v5m4-8v10m4-8v4"/></svg><span>X-ray</span></button>
         <div class="spacer"></div>
         <div class="group zoom">
           <button id="out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -58,6 +59,11 @@
       </div>
       <div id="legend"><span id="when"></span><div id="ohlc"></div></div>
       <div id="plot"></div>
+      <div id="inside" hidden>
+        <div><b id="bucketTitle"></b><small>Hover or tap a candle</small></div>
+        <canvas id="path" aria-label="One-minute candles inside the inspected bar"></canvas>
+        <div><b id="order"></b><small id="bucketStats"></small></div>
+      </div>
       <div class="foot">
         <div class="group ranges">
           <button data-range="3600">1H</button><button data-range="21600">6H</button>
@@ -93,12 +99,15 @@
       <p>Double-click to reset. With the chart focused, use ← → to pan, + / − to zoom and End to follow the newest bar.</p>
       <h3>Drawdown trace</h3>
       <p>Find the deepest peak-to-trough loss between visible closes, including the forming candle. Inspect the path a simple start-to-end return hides.</p>
+      <h3>Candle X-ray</h3>
+      <p>See the minutes inside a larger candle without leaving your position. Starting from 1m opens 15m. The times show the first observed high and low. If both happened in the same minute their order is unknown.</p>
       <h3>Gap inspector</h3>
       <p>Amber marks indicate missing one-minute bars, even inside grouped candles. They mark unobserved time. Prices during a gap are unknown.</p>
       <p id="source"></p>
     </div>
     <div id="developer">
       <h2>Developer API</h2>
+      <a href="/bench.html" target="_blank" rel="noopener">Run browser benchmark ↗</a>
       <p>Mount in any sized element. Timestamps are Unix seconds in UTC.</p>
       <pre>import { createChart } from '/lens/index.js'
 
@@ -111,7 +120,7 @@ chart.destroy()</pre>
       <h3>Current view</h3>
       <p>Frozen snapshot of this viewport. The HTTP endpoint reads the latest server data for the same range.</p>
       <a id="endpoint" target="_blank" rel="noopener">Open range JSON ↗</a>
-      <a href="/lens/index.d.ts" target="_blank">TypeScript interface ↗</a>
+      <a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a>
       <pre id="sample"></pre>
     </div>
   </dialog>

@@ -1,0 +1,58 @@
+# MarketLens
+
+MarketLens is an ES module chart library with a Canvas demo, a WebSocket relay and a JSON endpoint. The browser library has zero runtime dependencies. Only the demo server uses `ws`.
+
+## Run the demo
+
+Use Node 22 or later. Run `npm ci`, then `npm start`. The default port is 3000. Set `PORT` to change it. Run `npm test` for engine and relay checks.
+
+With no credentials the server generates BTC/USD and ETH/USD prices with deliberate gaps and displays **Simulation**. Set the server environment variable `TWELVE_DATA_API_KEY` and restart to request one-minute history and subscribe to Twelve Data quotes. A green **Live** requires a recent tick. A working `/health` only confirms that the HTTP server is responding.
+
+## Embed the library
+
+Copy `public/lens/` into your web root as `lens/`. Serve the following page over HTTP. The library works independently of the demo server.
+
+```html
+<div id="chart" style="height:360px"></div>
+<script type="module">
+  import { createChart } from './lens/index.js'
+  const chart = createChart(document.querySelector('#chart'), {
+    baseInterval: 60, capacity: 5000, visibleBars: 80,
+    onInspect: (bar, time) => console.log(time, bar?.close)
+  })
+  chart.setHistory([
+    { time: 0, open: 10, high: 12, low: 9, close: 11 },
+    { time: 60, open: 11, high: 13, low: 10, close: 12 }
+  ])
+  chart.setSeries({ type: 'candles', averages: [20], lens: 'trace' })
+  chart.push({ time: 122, price: 11.5, sequence: 1 })
+  chart.resize()
+  chart.setTimeframe(300)
+  console.log(chart.inspect(), chart.inspectBucket(120))
+  window.addEventListener('pagehide', () => chart.destroy(), { once: true })
+</script>
+```
+
+The [TypeScript interface](public/lens/index.d.ts) lists the options and return types. Containers auto-resize by default. For manual control use `autoSize: false` and `resize(width, height)`. Call `destroy()` on unmount. The caller owns any external stream.
+
+Times are Unix seconds in UTC. Bar starts align to the base interval. A tick belongs to the interval starting at or before its timestamp. The earliest and latest tick determine open and close, with an optional sequence to order ties. A historical bar keeps its open. A late tick can widen an older historical bar while preserving its close. Supply increasing positive revisions for authoritative candle corrections. Unversioned snapshots use arrival order.
+
+Drag to pan, pinch or scroll to zoom, and hover or tap to inspect. Use **Jump to latest** to resume following. The JS equivalents are `pan(-0.5)` for half a screen back, `zoom(0.5, 0.5)` to halve the span at the center, and `follow()`.
+
+## Product choices
+
+| Reference interaction | Decision |
+| --- | --- |
+| Measuring between two chosen points in [TradingView](https://www.tradingview.com/support/solutions/43000516996-date-and-price-range-drawing-tools/) | **Drawdown trace** finds the biggest decline from an earlier positive close to a later close in view, including the forming candle. A positive net change can mask a deep fall. |
+| [Highcharts Stock](https://www.highcharts.com/docs/stock/data-grouping) and [amCharts](https://www.amcharts.com/docs/v5/charts/xy-chart/axes/date-axis/) group dense data | **Candle X-ray** keeps the larger timeframe visible while showing the underlying minutes. First observed high and low times reveal their order only when they fall in different minutes. |
+| [Lightweight Charts](https://tradingview.github.io/lightweight-charts/examples/data/whitespace) supports explicit whitespace | **Gap inspector** counts absent base bars between observations and focuses the longest gap, even inside a grouped candle. It assumes continuous trading for the demo crypto markets. Session-based markets need a calendar. |
+| [ECharts data zoom](https://echarts.apache.org/en/option.html#dataZoom-inside) and [D3 zoom](https://d3js.org/d3-zoom) support direct manipulation | A common viewport model handles drag, wheel and pinch. Historical inspection stays anchored as ticks arrive, within retention limits. |
+| [uPlot](https://github.com/leeoniya/uPlot) publishes Canvas streaming benchmarks | Keep static candles and the moving crosshair on separate layers. Measure the engine and browser frame intervals separately. |
+
+## Architecture and checks
+
+- [Core](public/lens/core.js) owns ordered history, incremental aggregation, viewport, range analysis and invertible coordinate mapping. A Flutter port can translate these pure calculations and replay the test fixtures against them.
+- [Rendering](public/lens/render.js) paints a frame. Candle centers select visible bars. Subpixel candles in a single pixel column preserve the high and low. The [browser adapter](public/lens/index.js) owns gestures, animation scheduling and teardown.
+- [Relay](feed.js) shares one upstream connection across clients. It keeps 5,000 minutes per symbol at most, merges REST repairs with forming bars and filters the latest 4,096 timestamp/price pairs per symbol. Identical quotes in the same second are indistinguishable without an upstream event ID.
+- **Developer API → Open range JSON** reads the current server values for the selected range, including the active SMA. Example request: `GET /api/chart?symbol=BTC%2FUSD&interval=900&sma=20`. Optional `from` and `to` select bar centers in a half-open range. The forming bar can change between inspection and a request. The feed key stays server-side. Anyone receiving market data can inspect it in network traffic or memory.
+- `npm run bench` measures loading 50,000 records, then tick, pan and layout time for 180 visible bars with SMA 20. **Developer API → Run browser benchmark** measures frame intervals and checks for remaining elements and late callbacks after 100 mount/destroy cycles. A heap profile is needed to assess retained memory.

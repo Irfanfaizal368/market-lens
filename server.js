@@ -3,13 +3,13 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createFeed, symbols } from './feed.js'
-import { Series, analyze, lowerBound } from './public/lens/core.js'
+import { Series, rangeData } from './public/lens/core.js'
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.ts': 'text/plain' }
 const files = new Map()
 for (const path of ['/index.html', '/style.css', '/inter.woff2', '/OFL.txt', '/mark.svg',
-  '/app.js', '/stream.js', '/lens/index.js', '/lens/core.js', '/lens/render.js', '/lens/index.d.ts']) {
+  '/app.js', '/stream.js', '/bench.html', '/lens/index.js', '/lens/core.js', '/lens/render.js', '/lens/index.d.ts']) {
   files.set(path, await readFile(new URL('./public' + path, import.meta.url)))
 }
 
@@ -27,9 +27,10 @@ const feed = createFeed(key, (symbol, message) => {
 function range(params, res) {
   const symbol = params.get('symbol') ?? symbols[0]
   const interval = Number(params.get('interval') ?? 60)
+  const sma = Number(params.get('sma') ?? 0)
   const from = Number(params.get('from') ?? 0)
   const to = Number(params.get('to') ?? Date.now() / 1000 + 3600)
-  if (!symbols.includes(symbol) || ![60, 300, 900, 3600].includes(interval) ||
+  if (!symbols.includes(symbol) || ![60, 300, 900, 3600].includes(interval) || ![0, 20].includes(sma) ||
       !Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
     res.writeHead(400).end('Invalid market, interval or range')
     return
@@ -38,14 +39,15 @@ function range(params, res) {
   const store = new Series()
   store.setHistory(bars)
   store.setInterval(interval)
-  const visible = store.data.slice(lowerBound(store.data, from - interval / 2), lowerBound(store.data, to - interval / 2))
+  const { visible, stats, gaps, averages } = rangeData(store, from, to, sma ? [sma] : [])
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify({ symbol, interval, from, to, simulated, status,
-    stats: analyze(visible), gaps: store.gaps(from, to), bars: visible }))
+    stats, gaps, averages, bars: visible }))
 }
 
 const server = createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost')
+  const url = URL.parse(req.url, 'http://localhost')
+  if (!url) return res.writeHead(400).end()
   const path = url.pathname === '/' ? '/index.html' : url.pathname
   if (path === '/health') return res.end('ok')
   if (path === '/api/chart') return range(url.searchParams, res)
@@ -54,7 +56,8 @@ const server = createServer((req, res) => {
   res.end(files.get(path))
 })
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url, 'http://localhost')
+  const url = URL.parse(req.url, 'http://localhost')
+  if (!url) return socket.destroy()
   const symbol = url.searchParams.get('symbol')
   if (url.pathname !== '/feed' || !symbols.includes(symbol)) return socket.destroy()
   wsServer.handleUpgrade(req, socket, head, client => {

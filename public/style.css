@@ -87,6 +87,12 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 .group { gap: 3px }
 #timeframes button { min-width: 40px }
 #sma svg { color: var(--accent) }
+#xray svg { color: #9eb6ff }
+#inside { display: flex; border-top: 1px solid var(--rule); gap: 18px; padding: 10px 22px; align-items: center; font-size: 13px }
+#inside canvas { flex: 1; min-width: 0; width: 0; height: 68px }
+#inside div { min-width: 180px }
+#inside div:last-child { min-width: 245px }
+#inside b { font-weight: 550 }
 #legend { gap: 18px; padding: 0 20px; height: 40px; font-size: 12px; color: var(--muted) }
 #when { white-space: nowrap }
 #ohlc { gap: 16px }
@@ -116,7 +122,7 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 .arrow { margin-left: 10px; color: #8592a8 }
 .insight[aria-pressed=true] .arrow { transform: rotate(90deg); color: var(--tint) }
 #detail { padding: 12px 8px 0; gap: 12px; color: #c6d1df; font-size: 13px; line-height: 1.55 }
-#focus { margin-left: auto; color: var(--accent); background: #1b2944 }
+#focus { margin-left: auto; flex: none; color: var(--accent); background: #1b2944 }
 dialog { width: min(540px,94vw); background: #111822; color: var(--white); padding: 28px; border: 1px solid #344053; border-radius: 16px }
 dialog::backdrop { background: #000a }
 dialog form { float: right }
@@ -127,6 +133,12 @@ dialog h3 { font-size: 15px; margin: 24px 0 0 }
 dialog a { display: inline-block; margin: 0 14px 8px 0; color: var(--accent) }
 pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; color: #addcd5; font-size: 12px; border-radius: 7px; max-height: 240px }
 @media(max-width: 840px) {
+  .tools { padding: 0 8px; gap: 3px }
+  .tools .separator { margin: 0 3px }
+  .tools button, #timeframes button { padding: 0 5px; min-width: 32px }
+  #inside { gap: 8px; padding: 8px }
+  #inside div { min-width: 140px }
+  #inside div:last-child { min-width: 180px }
   dl div:not(:first-child), #count { display: none }
   .insight { padding: 0 14px; gap: 10px }
   .arrow { margin: 0 }
@@ -136,6 +148,14 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #ohlc { gap: 10px }
 }
 @media(max-width: 650px) {
+  #detail { font-size: 12px; padding-inline: 0; align-items: flex-start }
+  #focus { font-size: 12px; padding: 0 6px }
+  #inside { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px }
+  #inside canvas { width: 100%; grid-row: 1; grid-column: span 2; height: 50px }
+  #inside small { font-size: 10px }
+  #inside div { min-width: 0 }
+  #inside div:last-child { min-width: 0; text-align: right }
+  #xray svg { display: none }
   header { height: 54px; gap: 4px }
   .brand { font-size: 17px; gap: 7px }
   .brand img { width: 26px; height: 26px }
@@ -172,6 +192,11 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #jump:not([hidden]) + time { display: none }
 }
 @media(max-width: 370px) {
+  #detail { flex-direction: column; gap: 4px }
+  #focus { margin-left: 0 }
+  .insight { padding: 0 8px }
+  .metric strong { font-size: 14px }
+  #inside { grid-template-columns: 40% 1fr }
   #help, #sma, header .separator { display: none }
   #status { margin: 0 7px }
 }

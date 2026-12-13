@@ -1,4 +1,4 @@
-import { clamp, bucket, lowerBound, analyze, priceScale, movingAverage } from './core.js'
+import { clamp, bucket, lowerBound } from './core.js'
 
 const up = '#2ac7a2', down = '#f36b7e', ink = '#a0adbf', grid = '#202831'
 const accent = '#849fff', warning = '#f1b65e'
@@ -7,38 +7,6 @@ const steps = [60,120,300,600,900,1800,3600,7200,10800,21600,43200,86400,172800,
 const date = time => new Date(time * 1000).toISOString()
 export const hhmm = time => date(time).slice(11,16)
 export const stamp = time => date(time).slice(5,16).replace('T',' ')
-
-export function frame(series, view, width, height, options) {
-  const { data, interval } = series
-  const right = Math.max(1, width - (options.precision + 9) * 7 - 12)
-  const bottom = Math.max(1, height - 32)
-  const x = time => right * (time - view.start) / view.span
-  const time = pixel => view.start + pixel / right * view.span
-  const start = lowerBound(data, view.start - interval / 2)
-  const end = lowerBound(data, view.end - interval / 2)
-  const visible = data.slice(start, end)
-  const stats = analyze(visible)
-  const gaps = series.gaps(view.start, view.end)
-  const averages = options.averages.map(period => ({
-    period, points: movingAverage(data, start, end, period, interval)
-  }))
-  let low = stats.low, high = stats.high
-  if (!visible.length) {
-    const near = data[start - 1] ?? data[start]
-    low = near?.low ?? 0
-    high = near?.high ?? 1
-  }
-  for (const { points } of averages) {
-    for (const p of points) {
-      low = Math.min(low, p.close)
-      high = Math.max(high, p.close)
-    }
-  }
-  const scale = priceScale(low, high, bottom, options.precision)
-  return { ...scale, x, time, right, bottom, width, height, averages, stats, gaps, visible,
-    from: view.start, to: view.end, interval, step: series.step, follow: view.follow,
-    center: t => x(t + interval / 2), spacing: right / view.count }
-}
 
 function line(ctx, x1, y1, x2, y2, color, dash = []) {
   ctx.beginPath()
@@ -86,31 +54,31 @@ function path(ctx, f, points, color, area = false) {
   ctx.strokeStyle = color
   ctx.lineWidth = 1.65
   ctx.beginPath()
-  let previous
-  for (const p of points) {
-    const x = f.center(p.time), y = f.y(p.close)
-    if (previous && p.time === previous.time + f.interval) ctx.lineTo(x, y)
-    else ctx.moveTo(x, y)
-    previous = p
-  }
-  ctx.stroke()
-  ctx.lineWidth = 1
-  if (area && points.length > 1) {
+  if (area) {
     const fade = ctx.createLinearGradient(0, 0, 0, f.bottom)
     fade.addColorStop(0, '#678eff45')
     fade.addColorStop(1, '#678eff00')
     ctx.fillStyle = fade
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i-1], b = points[i]
-      if (a.time + f.interval !== b.time) continue
-      ctx.beginPath()
-      ctx.moveTo(f.center(a.time), f.bottom)
-      ctx.lineTo(f.center(a.time), f.y(a.close))
-      ctx.lineTo(f.center(b.time), f.y(b.close))
-      ctx.lineTo(f.center(b.time), f.bottom)
+  }
+  for (let i = 0; i < points.length; i++) {
+    const first = points[i]
+    ctx.beginPath()
+    ctx.moveTo(f.center(first.time), f.y(first.close))
+    while (points[i + 1]?.time === points[i].time + f.interval) {
+      const next = points[++i]
+      ctx.lineTo(f.center(next.time), f.y(next.close))
+    }
+    if (first === points[i]) {
+      ctx.lineTo(f.center(first.time) + 1, f.y(first.close))
+    }
+    ctx.stroke()
+    if (area) {
+      ctx.lineTo(f.center(points[i].time), f.bottom)
+      ctx.lineTo(f.center(first.time), f.bottom)
       ctx.fill()
     }
   }
+  ctx.lineWidth = 1
 }
 
 function candles(ctx, f) {
@@ -131,6 +99,26 @@ function candles(ctx, f) {
     const a = f.y(first.open), b = f.y(close)
     ctx.fillRect(x - Math.floor(body / 2), Math.min(a, b), body, Math.max(1, Math.abs(a - b)))
   }
+}
+
+export function renderBucket(canvas, detail) {
+  const { clientWidth: width, clientHeight: height } = canvas
+  if (!width || !height) return
+  if (canvas.width !== width * 2 || canvas.height !== height * 2) {
+    canvas.width = width * 2
+    canvas.height = height * 2
+  }
+  const ctx = canvas.getContext('2d')
+  ctx.setTransform(2, 0, 0, 2, 0, 0)
+  ctx.clearRect(0, 0, width, height)
+  if (!detail?.bars.length) return
+  const { stats, from, to, bars, step } = detail
+  const spacing = width * step / (to - from)
+  const center = time => spacing * ((time - from) / step + 0.5)
+  const y = value => stats.high === stats.low ? height / 2
+    : 6 + (height - 12) * (stats.high - value) / (stats.high - stats.low)
+  line(ctx, 0, y(bars[0].open), width, y(bars[0].open), '#43516a', [3, 4])
+  candles(ctx, { visible: bars, center, spacing, y })
 }
 
 function drawTrace(ctx, f) {
@@ -155,7 +143,6 @@ function drawTrace(ctx, f) {
 }
 
 function drawGaps(ctx, f, inspect) {
-  let lastLabel = -Infinity
   for (const gap of f.gaps) {
     const start = f.x(gap.from), end = f.x(gap.to)
     ctx.fillStyle = inspect ? '#f6b75422' : '#f6b7540b'
@@ -164,6 +151,13 @@ function drawGaps(ctx, f, inspect) {
     ctx.fillRect(Math.max(0, start), f.bottom - 3, Math.max(3, end - Math.max(0, start)), 3)
     if (!inspect) continue
     for (const x of [start, end]) line(ctx, x, 0, x, f.bottom, warning, [3, 5])
+  }
+}
+
+function gapLabels(ctx, f) {
+  let lastLabel = -Infinity
+  for (const gap of f.gaps) {
+    const start = f.x(gap.from), end = f.x(gap.to)
     const label = gap.missing + ' missing · ' + hhmm(gap.from)
     const x = clamp((start + end - ctx.measureText(label).width) / 2, 0, Math.max(0, f.right - ctx.measureText(label).width - 14))
     if (x > lastLabel) {
@@ -187,6 +181,7 @@ export function render(ctx, f, options) {
   else candles(ctx, f)
   f.averages.forEach(({ points }, i) => path(ctx, f, points, i ? '#ffbd74' : '#81aaff'))
   if (options.lens === 'trace') drawTrace(ctx, f)
+  if (options.lens === 'gaps') gapLabels(ctx, f)
   ctx.restore()
   const last = f.visible.at(-1)
   if (last) {

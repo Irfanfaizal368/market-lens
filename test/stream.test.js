@@ -1,0 +1,44 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { createFeed } from '../feed.js'
+
+test('relay recovers after a disconnect, repairs missing history and deduplicates replay', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const sockets = []
+  class Socket extends EventEmitter {
+    constructor() {
+      super()
+      sockets.push(this)
+    }
+    send(data) { this.sent = JSON.parse(data) }
+    terminate() { this.emit('close') }
+  }
+  const now = Math.floor(Date.now() / 60000) * 60
+  const item = time => ({ time, open: 9, high: 10, low: 7, close: 8 })
+  const load = async () => sockets.length === 1
+    ? [item(now - 120), item(now)]
+    : [item(now - 120), item(now - 60), item(now)]
+  const events = []
+  const relay = createFeed('fixture', (_, message) => events.push(message), { Socket, load })
+  const symbol = 'BTC/USD'
+  const packet = JSON.stringify({ event: 'price', symbol, timestamp: now + 1, price: 17 })
+  sockets[0].emit('open')
+  sockets[0].emit('message', packet)
+  await Promise.resolve()
+  assert.equal(sockets[0].sent.action, 'subscribe')
+  assert.equal(relay.snapshot(symbol).bars.length, 2)
+  assert.equal(relay.snapshot(symbol).bars.at(-1).high, 17)
+  sockets[0].terminate()
+  assert.equal(relay.snapshot(symbol).status, 'Reconnecting')
+  t.mock.timers.tick(3000)
+  sockets[1].emit('open')
+  await Promise.resolve()
+  sockets[1].emit('message', packet)
+  assert.equal(relay.snapshot(symbol).bars.length, 3)
+  assert.equal(relay.snapshot(symbol).bars.at(-1).close, 17)
+  assert.equal(events.filter(e => e.type === 'bar').length, 1)
+  relay.close()
+  t.mock.timers.tick(90000)
+  assert.equal(sockets.length, 2)
+})

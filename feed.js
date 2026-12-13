@@ -48,7 +48,7 @@ async function history(key, symbol) {
   return parseHistory(await response.json())
 }
 
-export function createFeed(key, publish) {
+export function createFeed(key, publish, { Socket = WebSocket, load = history } = {}) {
   const feeds = new Map()
   let socket, retry, refresh, heartbeat, failures = 0, closed = false, generation = 0
   for (const symbol of symbols) {
@@ -75,7 +75,7 @@ export function createFeed(key, publish) {
 
   function tick(symbol, time, price) {
     const feed = feeds.get(symbol)
-    if (!feed || !Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(time) || time > now() + 60) return
+    if (!feed || !Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(time) || time <= 0 || time > now() + 60) return
     const id = time + ':' + price
     if (feed.seen.has(id)) return
     feed.seen.add(id)
@@ -96,19 +96,9 @@ export function createFeed(key, publish) {
     const feed = feeds.get(symbol)
     const cutoff = bucket(now(), 60)
     try {
-      const fresh = await history(key, symbol)
+      const fresh = await load(key, symbol)
       if (epoch !== generation || closed) return
-      const merged = new Map(feed.store.bars.map(bar => [bar.time, bar]))
-      for (const bar of fresh) {
-        const streaming = merged.get(bar.time)
-        if (streaming && bar.time >= cutoff) {
-          bar.high = Math.max(bar.high, streaming.high)
-          bar.low = Math.min(bar.low, streaming.low)
-          bar.close = streaming.close
-        }
-        merged.set(bar.time, bar)
-      }
-      feed.store.setHistory(merged.values())
+      feed.store.reconcile(fresh, cutoff)
       if (feed.status === 'Loading feed') setStatus(symbol, 'Awaiting ticks')
       publish(symbol, snapshot(symbol))
     } catch {
@@ -121,14 +111,15 @@ export function createFeed(key, publish) {
   function connect() {
     const epoch = ++generation
     let lastPacket = now()
-    const ws = new WebSocket('wss://ws.twelvedata.com/v1/quotes/price?apikey=' + encodeURIComponent(key), {
+    const ws = new Socket('wss://ws.twelvedata.com/v1/quotes/price?apikey=' + encodeURIComponent(key), {
       handshakeTimeout: 10000, maxPayload: 1024 * 1024
     })
     socket = ws
     const reload = () => symbols.forEach(symbol => reconcile(symbol, epoch))
-    reload()
-    refresh = setInterval(reload, 180000)
+    if (epoch === 1) reload()
     ws.on('open', () => {
+      if (epoch > 1) reload()
+      refresh = setInterval(reload, 180000)
       ws.send(JSON.stringify({ action: 'subscribe', params: { symbols: symbols.join(',') } }))
       heartbeat = setInterval(() => {
         if (now() - lastPacket > 40) return ws.terminate()
@@ -148,7 +139,9 @@ export function createFeed(key, publish) {
       }
       if (msg.event === 'subscribe-status') {
         for (const symbol of symbols) {
-          if (msg.status === 'error' || msg.fails?.some(entry => entry.symbol === symbol)) setStatus(symbol, 'Feed error')
+          if (msg.status === 'error' || (Array.isArray(msg.fails) && msg.fails.some(entry => entry.symbol === symbol))) {
+            setStatus(symbol, 'Feed error')
+          }
         }
       }
     })
