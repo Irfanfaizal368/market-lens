@@ -117,6 +117,7 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 .depth i { flex: 1; height: 5px; background: #2c3445; border-radius: 4px }
 .depth i::before { content: ''; display: block; width: var(--depth); height: 100%; background: currentColor; border-radius: inherit }
 #inside { display: flex; border-top: 1px solid var(--rule); gap: 18px; padding: 10px 22px; align-items: center; font-size: 13px }
+#inside.floating { position: absolute; inset: 0 0 auto; background: #171d2bfa; border-bottom: 1px solid #394461; pointer-events: none }
 #inside canvas { flex: 1; min-width: 0; width: 0; height: 68px }
 #inside div { min-width: 180px }
 #inside div:last-child { min-width: 245px }
@@ -157,7 +158,7 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 .arrow { margin-left: 10px; color: #8592a8 }
 .insight[aria-pressed=true] .arrow { transform: rotate(90deg); color: var(--tint) }
 #detail { padding: 12px 8px 0; gap: 12px; color: #c6d1df; font-size: 13px; line-height: 1.55 }
-#confidence { display: inline-block; padding: 2px 7px; border-radius: 5px; background: #332b20; color: #ffcf82; font-size: 11px }
+#confidence { display: inline-block; margin-top: 0; padding: 1px 7px; line-height: 1.3; border-radius: 5px; background: #332b20; color: #ffcf82; font-size: 11px }
 #actions { flex: none; display: flex; margin-left: auto; gap: 6px }
 #focus { color: var(--accent); background: #1b2944 }
 #viewData { color: var(--accent) }
@@ -219,6 +220,7 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
 @media(max-width: 650px) {
   #lab span { display: none }
   #detail { font-size: 12px; padding-inline: 0; align-items: flex-start; flex-direction: column; gap: 4px }
+  #detail > div:first-child { min-height: 3.2em }
   #actions { margin-left: 0; flex-wrap: wrap }
   #actions button { font-size: 12px; padding: 0 6px }
   #inside { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px }

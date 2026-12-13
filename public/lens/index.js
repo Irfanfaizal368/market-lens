@@ -68,7 +68,8 @@ export function createChart(container, config = {}) {
     const hover = crosshair(overlay, f, cursor, format)
     if (brush) selectionBand(overlay, f, brush.range)
     const bar = hover ? hover.bar : f.visible.at(-1)
-    config.onInspect?.(bar ? { ...bar } : null, hover?.time ?? null)
+    if (hover?.strip) config.onInspect?.(hover.bar, hover.time, hover.strip)
+    else config.onInspect?.(bar ? { ...bar } : null, hover?.time ?? null)
   }
 
   function schedule(redraw = true, preserveScale = false) {
@@ -97,7 +98,9 @@ export function createChart(container, config = {}) {
       ctx.canvas.height = Math.round(height * ratio)
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     }
-    cursor = null
+    // A live correction can resize the surrounding details. Keep a tapped
+    // candle anchored by its timestamp while the strip changes position.
+    if (cursor?.stripTime == null) cursor = null
     schedule()
   }
 
@@ -135,6 +138,10 @@ export function createChart(container, config = {}) {
     const f = getFrame()
     const time = bucket(f.time(clamp(point.x, 0, f.right)), f.interval)
     return clamp(time, f.visible[0].time, f.visible.at(-1).time)
+  }
+
+  function inStrip(point, f) {
+    return point.x >= 0 && point.x <= f.right && point.y > f.bottom && point.y <= f.axisTop
   }
 
   function extendSelection(start, end) {
@@ -210,9 +217,15 @@ export function createChart(container, config = {}) {
     win.clearTimeout(holdTimer)
     inspecting = false
     dragged = touches.size > 1
+    const f = getFrame()
     cursor = null
     if (touches.size > 1) brush = null
-    else if ((selecting || (event.shiftKey && config.onSelect)) && getFrame().visible.length) {
+    else if (inStrip(point, f)) {
+      cursor = point
+      inspecting = true
+      schedule(false)
+      return
+    } else if ((selecting || (event.shiftKey && config.onSelect)) && f.visible.length) {
       const start = snappedTime(point)
       brush = { start, range: extendSelection(start, start) }
       surface.style.cursor = 'col-resize'
@@ -267,7 +280,13 @@ export function createChart(container, config = {}) {
       return
     }
     brush = null
-    if (event.type === 'pointerup' && (!dragged || inspecting)) cursor = position(event)
+    if (event.type === 'pointerup' && (!dragged || inspecting)) {
+      cursor = position(event)
+      const f = getFrame()
+      if (event.pointerType === 'touch' && inStrip(cursor, f)) {
+        cursor = { stripTime: bucket(f.time(cursor.x), f.interval) }
+      }
+    }
     inspecting = false
     surface.style.cursor = selecting ? 'col-resize' : 'crosshair'
     schedule(false)
@@ -304,7 +323,10 @@ export function createChart(container, config = {}) {
       if (averages && !averages.every(n => Number.isInteger(n) && n > 0)) throw new RangeError('Invalid period')
       if (type) options.type = type
       if (averages) options.averages = [...averages]
-      if (lens !== undefined) options.lens = lens
+      if (lens !== undefined) {
+        options.lens = lens
+        if (cursor?.stripTime != null) cursor = null
+      }
       if (options.lens !== 'trace') options.selection = null
       schedule()
     },

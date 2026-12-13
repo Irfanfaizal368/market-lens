@@ -57,7 +57,8 @@ export interface Config {
   onView?: (view: View) => void
   onSelect?: (selection: Selection | null) => void
   onOverview?: (points: { time: number; close: number; spread: number }[]) => void
-  onInspect?: (bar: Candle | null, time: number | null) => void
+  onInspect?: (bar: Candle | null, time: number | null,
+    strip?: { time: number; points: number | null; provisional: boolean }) => void
 }
 export interface Chart {
   setHistory(history: Candle[], options?: { preserveView?: boolean }): void

@@ -350,6 +350,23 @@ export function measure(series, from, to) {
   }
 }
 
+// A single grouped close hides the entire within-bucket close drawdown.
+// Only elapsed slots in the forming candle are expected to have observations.
+function drawdownStrip(series, visible) {
+  const { bars, interval, step } = series
+  const latest = bars.at(-1)?.time
+  return visible.map(({ time }) => {
+    const provisional = latest < time + interval
+    const lastExpected = provisional ? latest : time + interval - step
+    const start = lowerBound(bars, time)
+    const end = start + (lastExpected - time) / step + 1
+    // As in hiddenDip, unique aligned timestamps make this a coverage check.
+    if (bars[end - 1]?.time !== lastExpected) return { time, points: null, provisional }
+    const { drawdown } = analyze(bars.slice(start, end), latest, series)
+    return { time, points: drawdown ? -100 * drawdown.change : 0, provisional }
+  })
+}
+
 export function movingAverage(data, start, end, period, step) {
   const points = []
   let total = 0, streak = 0
@@ -448,11 +465,14 @@ export function rangeData(series, from, to, periods = [], selection) {
 export function frame(series, view, width, height, options, previousScale = null) {
   const { data, interval } = series
   const right = Math.max(1, width - (options.precision + 9) * 7 - 12)
-  const bottom = Math.max(1, height - 32)
+  const axisTop = Math.max(1, height - 32)
   const x = time => right * (time - view.start) / view.span
   const time = pixel => view.start + pixel / right * view.span
   const selection = options.lens === 'trace' ? options.selection ?? null : undefined
   const { visible, averages, stats, gaps, risk } = rangeData(series, view.start, view.end, options.averages, selection)
+  const showStrip = series.step === 60 && interval > 60
+  const strip = showStrip ? drawdownStrip(series, visible) : []
+  const bottom = showStrip ? Math.max(1, axisTop - 32) : axisTop
   const dip = options.lens === 'dip' ? hiddenDip(series, visible) : null
   let low = stats.low, high = stats.high
   if (!visible.length) {
@@ -475,7 +495,7 @@ export function frame(series, view, width, height, options, previousScale = null
     lowerBound(series.bars, Math.max(view.start - series.step, risk.drawdown.from)),
     lowerBound(series.bars, Math.min(view.end, (risk.recoveredAt ?? risk.last) + series.step))
   ) : []
-  return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible, risk, riskPath, dip,
+  return { ...scale, scale, x, time, right, bottom, axisTop, strip, width, height, averages, stats, gaps, visible, risk, riskPath, dip,
     selection: selection ?? null,
     fullHistory: data.length > 0 && visible.length === data.length,
     from: view.start, to: view.end, interval, step: series.step, follow: view.follow,

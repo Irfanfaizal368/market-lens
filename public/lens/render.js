@@ -37,7 +37,7 @@ function axes(ctx, f, format, lastY) {
     line(ctx, x, 0, x, f.bottom, grid)
     const text = t % 86400 && step < 86400 ? hhmm(t) : date(t).slice(5,10)
     ctx.fillStyle = ink
-    ctx.fillText(text, x - ctx.measureText(text).width / 2, f.bottom + 17)
+    ctx.fillText(text, x - ctx.measureText(text).width / 2, f.axisTop + 17)
   }
   for (const value of f.ticks) {
     const y = Math.round(f.y(value)) + 0.5
@@ -83,8 +83,12 @@ function path(ctx, f, points, color, area = false) {
   ctx.lineWidth = 1
 }
 
+function bodyWidth(spacing) {
+  return Math.max(1, Math.min(46, Math.floor(spacing * 0.72)))
+}
+
 function candles(ctx, f) {
-  const body = Math.max(1, Math.min(46, Math.floor(f.spacing * 0.72)))
+  const body = bodyWidth(f.spacing)
   for (let i = 0; i < f.visible.length; i++) {
     const first = f.visible[i]
     let { high, low, close } = first
@@ -103,7 +107,7 @@ function candles(ctx, f) {
   }
 }
 
-export function renderBucket(canvas, detail, replay = null) {
+export function renderBucket(canvas, detail, { replay, strip } = {}) {
   const { clientWidth, clientHeight: height } = canvas
   if (!clientWidth || !height) return
   if (canvas.width !== clientWidth * 2 || canvas.height !== height * 2) {
@@ -117,7 +121,7 @@ export function renderBucket(canvas, detail, replay = null) {
   const { stats, from, to, step } = detail
   // Keep the full bucket scale fixed as the observed minutes are revealed.
   const bars = replay?.bars ?? detail.bars
-  const dip = replay?.drawdown
+  const dip = strip?.points > 0 ? stats.drawdown : replay?.drawdown
   const width = replay ? Math.max(1, clientWidth - 50) : clientWidth
   const spacing = width * step / (to - from)
   const center = time => spacing * ((time - from) / step + 0.5)
@@ -144,7 +148,7 @@ export function renderBucket(canvas, detail, replay = null) {
     ctx.fillRect(center(gapStart) - spacing / 2, 0, center(bars[i].time) - center(gapStart), height)
   }
   candles(ctx, { visible: bars, center, spacing, y })
-  if (replay && !dip) return
+  if ((replay || strip) && !dip) return
   const points = dip ? [[dip.from, dip.start, up], [dip.to, dip.end, down]]
     : [[detail.highTime, stats.high, up], [detail.lowTime, stats.low, down]]
   if (dip) line(ctx, center(dip.from), y(dip.start), center(dip.to), y(dip.end), '#ff96a4', [3, 3])
@@ -255,6 +259,47 @@ function gapLabels(ctx, f) {
   }
 }
 
+function drawStrip(ctx, f) {
+  const width = bodyWidth(f.spacing)
+  const base = f.axisTop - 3
+  const height = base - f.bottom - 4
+  if (height <= 0) return
+  let max = null
+  for (const item of f.strip) {
+    if (item.points !== null) max = Math.max(max ?? 0, item.points)
+  }
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, f.bottom, f.right, f.axisTop - f.bottom)
+  ctx.clip()
+  ctx.fillStyle = '#171929'
+  ctx.fillRect(0, f.bottom + 1, f.right, f.axisTop - f.bottom - 1)
+  for (const item of f.strip) {
+    const left = Math.floor(f.center(item.time)) - Math.floor(width / 2)
+    if (item.points === null) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(left, base - height, width, height)
+      ctx.clip()
+      ctx.fillStyle = '#f1b65e26'
+      ctx.fillRect(left, base - height, width, height)
+      for (let x = left - height; x < left + width; x += 5) {
+        line(ctx, x, base, x + height, base - height, warning)
+      }
+      ctx.restore()
+      continue
+    }
+    const size = item.points ? Math.max(1, height * item.points / max) : 1
+    ctx.fillStyle = item.points === 0 ? '#565978' : item.provisional ? '#869eff' : '#ba9aff'
+    ctx.fillRect(left, base - size, width, size)
+  }
+  ctx.restore()
+  ctx.fillStyle = '#c9b4fd'
+  ctx.fillText('Hidden drop', f.right + 7, f.bottom + 10)
+  ctx.fillStyle = ink
+  ctx.fillText(max === null ? 'Gaps' : '≤ ' + max.toFixed(2) + ' pp', f.right + 7, f.bottom + 23)
+}
+
 export function render(ctx, f, options) {
   ctx.clearRect(0, 0, f.width, f.height)
   ctx.font = '11px ' + fonts
@@ -262,6 +307,7 @@ export function render(ctx, f, options) {
   const last = f.visible.at(-1)
   const lastY = last && clamp(f.y(last.close), 11, f.bottom - 11)
   axes(ctx, f, options.format, lastY)
+  if (f.strip.length) drawStrip(ctx, f)
   ctx.save()
   ctx.beginPath()
   ctx.rect(0, 0, f.right, f.bottom)
@@ -289,16 +335,32 @@ export function render(ctx, f, options) {
 
 export function crosshair(ctx, f, cursor, format) {
   ctx.clearRect(0, 0, f.width, f.height)
-  if (!cursor || cursor.x < 0 || cursor.x > f.right || cursor.y < 0 || cursor.y > f.bottom) return null
-  const time = bucket(f.time(cursor.x), f.interval)
-  const bar = f.visible[lowerBound(f.visible, time)]
+  if (!cursor) return null
+  const pinned = cursor.stripTime != null
+  if (!pinned && (cursor.x < 0 || cursor.x > f.right || cursor.y < 0 || cursor.y > f.axisTop)) return null
+  const time = cursor.stripTime ?? bucket(f.time(cursor.x), f.interval)
+  const index = lowerBound(f.visible, time)
+  const bar = f.visible[index]
+  const overStrip = pinned || cursor.y > f.bottom
+  const strip = overStrip ? f.strip[index] : null
+  if (overStrip && strip?.time !== time) return null
   const x = clamp(f.center(time), 0, f.right)
   const y = cursor.y
   ctx.font = '11px ' + fonts
   ctx.textBaseline = 'middle'
-  line(ctx, x, 0, x, f.bottom, '#99a8be', [4, 4])
+  line(ctx, x, 0, x, f.axisTop, '#99a8be', [4, 4])
+  tag(ctx, stamp(time), clamp(x - 45, 0, Math.max(0, f.right - 90)), f.axisTop + 15, '#3b485e', '#fff')
+  if (strip) {
+    const width = bodyWidth(f.spacing)
+    ctx.fillStyle = '#dac6ff42'
+    ctx.fillRect(x - width / 2, f.bottom, width, f.axisTop - f.bottom)
+    const value = strip.points === null ? 'Gap' : strip.points.toFixed(2) + ' pp'
+    ctx.fillStyle = '#10151e'
+    ctx.fillRect(f.right, f.bottom, f.width - f.right, f.axisTop - f.bottom)
+    tag(ctx, value, f.right + 3, f.bottom + 16, strip.points === null ? warning : '#d4bfff')
+    return { time, bar: { ...bar }, strip: { ...strip } }
+  }
   line(ctx, 0, y, f.right, y, '#99a8be', [4, 4])
-  tag(ctx, stamp(time), clamp(x - 45, 0, Math.max(0, f.right - 90)), f.bottom + 15, '#3b485e', '#fff')
   tag(ctx, format(f.price(y)), f.right + 3, clamp(y, 11, f.bottom - 11), '#3b485e', '#fff')
   return { time, bar: bar?.time === time ? { ...bar } : null }
 }

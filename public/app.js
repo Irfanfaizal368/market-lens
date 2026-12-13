@@ -31,8 +31,43 @@ function activeSpan(view) {
 }
 document.querySelector('dl').classList.add('mobile')
 
-function inspect(bar, time) {
-  if (!el('inside').hidden && lens !== 'dip') {
+let previewingStrip = false
+
+function endStripPreview() {
+  if (!previewingStrip) return
+  previewingStrip = false
+  const inside = el('inside')
+  if (inside.classList.contains('floating')) {
+    inside.hidden = true
+    inside.classList.remove('floating')
+    el('playback').before(inside)
+  }
+  el('playback').style.visibility = ''
+  el('bucketHint').textContent = 'Hover or tap a candle'
+  if (lens === 'dip') showBucket(currentView.dip)
+}
+
+function inspect(bar, time, strip) {
+  if (strip) {
+    if (!previewingStrip) {
+      previewingStrip = true
+      const inside = el('inside')
+      // Float a closed X-ray over the plot so the strip stays under the pointer.
+      if (inside.hidden) {
+        el('plot').append(inside)
+        inside.classList.add('floating')
+        inside.hidden = false
+      }
+      if (lens === 'dip') {
+        pauseReplay()
+        el('playback').style.visibility = 'hidden'
+      }
+    }
+    showBucket(bar, strip)
+  } else {
+    endStripPreview()
+  }
+  if (!strip && !el('inside').hidden && lens !== 'dip') {
     showBucket(time == null && lens === 'widest' ? currentView.stats.widest : bar)
   }
   el('when').textContent = time == null ? 'OHLC' : stamp(time) + ' UTC'
@@ -78,7 +113,7 @@ function drawReplay(detail) {
   if (detail.bars.length !== Number(minute.max)) return resetReplay()
   const position = minute.valueAsNumber
   const replay = replayBucket(detail, position)
-  renderBucket(el('path'), detail, replay)
+  renderBucket(el('path'), detail, { replay })
   const time = hhmm(replay.bars.at(-1).time)
   const drop = replay.drawdown
   const complete = position === detail.bars.length
@@ -119,7 +154,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pauseReplay()
 })
 
-function showBucket(bar) {
+function showBucket(bar, strip) {
   const detail = bar ? chart.inspectBucket(bar.time) : null
   if (!detail?.bars.length) {
     resetReplay()
@@ -132,12 +167,12 @@ function showBucket(bar) {
   }
   const { from, to, highTime, lowTime, stats } = detail
   el('bucketTitle').textContent = hhmm(from) + ' – ' + hhmm(to) + ' UTC'
-  if (lens === 'dip') {
+  if (lens === 'dip' && !strip) {
+    const duration = interval === 3600 ? '1h' : interval / 60 + 'm'
+    el('bucketHint').textContent = '1m bars → ' + duration + ' candle'
+    if (!candleChange.isConnected) el('bucketStats').replaceChildren('Candle ', candleChange, ' · Dip ', candleDip)
     if (replayTime !== from) {
       replayTime = from
-      const duration = interval === 3600 ? '1h' : interval / 60 + 'm'
-      el('bucketHint').textContent = '1m bars → ' + duration + ' candle'
-      el('bucketStats').replaceChildren('Candle ', candleChange, ' · Dip ', candleDip)
       minute.max = detail.bars.length
       minute.value = minute.max
       pauseReplay()
@@ -146,7 +181,15 @@ function showBucket(bar) {
     drawReplay(detail)
     return
   }
-  renderBucket(el('path'), detail)
+  renderBucket(el('path'), detail, { strip })
+  if (strip) {
+    el('bucketHint').textContent = 'X-ray · ' + stats.count + '/' + interval / 60 + ' min observed'
+    el('order').textContent = strip.points === null ? 'Gap · unknown drop' : 'Hidden drop ' + strip.points.toFixed(2) + ' pp'
+    const drop = stats.drawdown
+    const times = drop && strip.points !== null ? hhmm(drop.from) + ' → ' + hhmm(drop.to) + ' UTC' : ''
+    el('bucketStats').textContent = [times, strip.provisional && 'Provisional'].filter(Boolean).join(' · ')
+    return
+  }
   const high = 'High ' + hhmm(highTime), low = 'Low ' + hhmm(lowTime)
   let order = highTime < lowTime ? high + ' → ' + low : low + ' → ' + high
   if (highTime === lowTime) order = 'High & low in same minute'
@@ -277,7 +320,7 @@ function updateSummary(view) {
   if (lens === 'trace') return showRisk(view)
   if (lens === 'widest' || lens === 'dip') {
     const target = lens === 'dip' ? view.dip : widest
-    if (lens === 'dip') showBucket(target)
+    if (lens === 'dip' && !previewingStrip) showBucket(target)
     el('focus').hidden = !target
     if (!target) {
       el('explain').textContent = lens === 'dip'
@@ -310,6 +353,7 @@ function updateSummary(view) {
 }
 
 function chooseInterval(value) {
+  endStripPreview()
   if (interval !== value) resetReplay()
   el('dip').hidden = value === 60
   if (value === 60) {
@@ -322,12 +366,14 @@ function chooseInterval(value) {
   for (const b of document.querySelectorAll('[data-step]')) pressed(b, Number(b.dataset.step) === value)
 }
 function showXray(show) {
+  endStripPreview()
   el('inside').hidden = !show
   pressed(el('xray'), show)
   if (show && interval === 60) chooseInterval(900)
   chart.resize()
 }
 el('xray').onclick = () => {
+  endStripPreview()
   if (lens === 'dip') return activateLens('trace')
   const show = el('inside').hidden
   if (show && lens === 'trace') activateLens('widest')
@@ -364,6 +410,7 @@ function endMeasure() {
   chart.setSelecting(false)
 }
 function activateLens(key) {
+  endStripPreview()
   endMeasure()
   resetReplay()
   lens = key
@@ -494,6 +541,7 @@ function status(label) {
 }
 
 function start() {
+  endStripPreview()
   connection?.()
   resetReplay()
   endMeasure()
@@ -533,6 +581,7 @@ function resume() {
 }
 el('symbol').onchange = start
 window.addEventListener('pagehide', event => {
+  endStripPreview()
   resetReplay()
   verification?.abort()
   clearInterval(clock)
