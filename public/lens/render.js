@@ -191,7 +191,10 @@ function drawTrace(ctx, f) {
   // Trace actual close observations and break at every missing base bar.
   path(ctx, { center, y: f.y, interval: f.step }, f.riskPath, '#d4bdff')
   const markers = [[x1, y1, '#cfb6ff'], [x2, y2, '#cfb6ff']]
-  if (f.risk.recoveredAt != null) markers.push([finish, y1, up])
+  const recovery = f.riskPath.at(-1)
+  if (recovery && recovery.time === f.risk.recoveredAt) {
+    markers.push([finish, f.y(recovery.close), up])
+  }
   for (const [x, y, color] of markers) {
     ctx.fillStyle = color
     ctx.beginPath()

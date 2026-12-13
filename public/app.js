@@ -110,11 +110,16 @@ function duration(seconds) {
   return minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
 }
 
+function selectionTime({ from, to }) {
+  const format = Math.floor(from / 86400) === Math.floor(to / 86400) ? hhmm : stamp
+  return format(from) + ' – ' + format(to) + ' UTC'
+}
+
 function showRisk({ risk, selection }) {
   el('risk').hidden = !risk && !selection
   el('clear').hidden = !selection
   el('groupRow').hidden = el('difference').hidden = interval === 60
-  el('scope').textContent = selection ? hhmm(selection.from) + ' – ' + hhmm(selection.to) + ' UTC' : 'Drawdown in view'
+  el('scope').textContent = selection ? selectionTime(selection) : 'Drawdown in view'
   el('groupLabel').textContent = (interval === 3600 ? '1h' : interval / 60 + 'm') + ' drop'
   const observed = risk ? risk.observed.toLocaleString('en-US') + ' min observed' : 'No observations'
   el('observations').textContent = observed + (risk?.missing ? ' · ' + risk.missing + ' missing' : '')
@@ -315,8 +320,11 @@ function showDialog(api) {
     const { from, to, stats, gaps, averages } = view
     const symbol = el('symbol').value
     const query = new URLSearchParams({ symbol, interval, from, to, version })
+    let xray
     if (lens === 'widest' && stats.widest) {
       view.xray = chart.inspectBucket(stats.widest.time)
+      const { from, to, highTime, lowTime, stats: minuteStats } = view.xray
+      xray = { from, to, highTime, lowTime, observed: minuteStats.count }
       query.set('xray', 'widest')
     }
     if (lens === 'trace') query.set('trace', '1')
@@ -330,7 +338,7 @@ function showDialog(api) {
     compareView(el('endpoint').href, view)
     const preferred = { trace: 'drawdown', widest: 'widest', gaps: 'count' }[lens] ?? 'widest'
     el('sample').textContent = JSON.stringify({
-      symbol, interval, risk: view.risk ?? undefined, xray: view.xray,
+      symbol, interval, risk: view.risk ?? undefined, xray,
       stats: { [preferred]: stats[preferred], ...stats }, gaps,
       from, to, version, status: el('status').textContent,
       averages: averages.map(a => ({ period: a.period, last: a.points.at(-1) ?? null }))

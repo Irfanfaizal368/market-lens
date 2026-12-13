@@ -261,7 +261,7 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #risk { gap: 3px 10px }
   #risk .risk-title { gap: 3px 8px }
   #clear { font-size: 10px }
-  #risk:has(#clear:not([hidden])) .risk-title small { display: none }
+  #risk:has(#clear:not([hidden])) .risk-title small { order: 1; width: 100% }
   #difference, #risk > div:last-child { flex-wrap: wrap; gap: 0 5px }
 }
 @media(max-width: 370px) {
