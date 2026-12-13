@@ -13,6 +13,7 @@
     "prestart": "npm run build",
     "start": "node server.js",
     "test": "node --test",
+    "golden": "node scripts/golden.mjs",
     "bench": "node bench.js"
   },
   "dependencies": { "ws": "^8.18.3" }

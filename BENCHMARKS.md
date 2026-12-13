@@ -14,6 +14,20 @@ Frame interval measures elapsed time between consecutive animation callback comp
 
 The scan uses the last 96 grouped candles from the same generated history. It skips the forming bucket and checks complete rising candles. Each batch times 100 calls to `hiddenDip` with the visible slice already selected. After 10 warm-up batches the harness records 100 batch means, each in milliseconds per scan. Batching reduces clock quantization. These percentiles describe batch means. They exclude aggregation, drawing and network time.
 
+## Where the missed frames come from
+
+A second session on the same machine and Chrome build ran three passes in one foreground tab. Each pass measured an empty animation loop, then the benchmark workload at 1m and at 15m. The 15m workload includes the hidden drawdown strip. Each row records 300 frames after 30 warm-up frames. Frames over 17.5 ms are counted out of 300.
+
+| Pass | Empty loop p50 / p95 / over | 1m chart p50 / p95 / over | 15m chart with strip p50 / p95 / over | JS work p95, 1m / 15m |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16.7 / 17.4 ms / 8 | 16.8 / 34.6 ms / 100 | 16.7 / 22.2 ms / 77 | 1.2 / 1.0 ms |
+| 2 | 16.7 / 17.8 ms / 21 | 16.6 / 28.8 ms / 68 | 17.0 / 30.6 ms / 110 | 0.7 / 0.9 ms |
+| 3 | 16.7 / 17.5 ms / 15 | 16.7 / 26.3 ms / 100 | 16.8 / 25.1 ms / 90 | 0.7 / 1.0 ms |
+
+The empty loop stays close to 60 Hz. The chart misses about a quarter to a third of frames, but its synchronous update and draw-call time stays at or below 1.2 ms at p95. The extra time therefore occurs after our callback returns, during browser raster and compositing. This VM has no GPU, so Chrome rasterizes Canvas in software. We have not measured a GPU-backed machine. The strip did not consistently change the frame interval.
+
+Calculating one view without drawing cost 0.005 ms p50 and 0.015 ms p95 at 1m with SMA 20. At 15m the same call cost 0.075 ms p50 and 0.110 ms p95, including strip values for 180 visible candles. Each sample averages 20 calls after 10 warm-up batches.
+
 ## Heap after 100 loaded charts
 
 | Chrome DevTools Protocol measurement | JS heap used |

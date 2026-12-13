@@ -11,8 +11,9 @@ With no credentials the server generates BTC/USD and ETH/USD prices with deliber
 ### Try it in two minutes
 
 1. On **15m**, choose **Measure** and drag across a move. The comparison shows how much of the decline is hidden by sampling closes every 15 minutes. Switch to **1h** to compare again over the same timestamps. **View JSON** checks the selection against a versioned server snapshot.
-2. Click **Find hidden dip** below the chart or open `/?lens=dip` to start with a day of 15-minute candles. Choose **Replay** or drag the slider. The bar on the right rebuilds the selected candle minute by minute. X-ray shades the worst decline between closes so far. The main chart and JSON keep showing the full result. Click **Back to trace**, then **Widest candle** and **X-ray** to see the first observed high and low. Order within one minute is unknown.
-3. Open **Engine lab**. A separate WebSocket delivers a generated sequence with a duplicate, a late trade and a two-minute gap. It closes with code 1012. The same client transport used for live quotes reconnects and receives repaired history. The six checks use the public chart interface. The lab does not interrupt the market subscription.
+2. On **15m**, hover or tap a bar in the strip under the candles. Each bar is the drop between one-minute closes that the candle hides, in percentage points. X-ray jumps to that candle. Amber hatching marks candles with missing minutes, where the drop is unknown.
+3. Click **Find hidden dip** below the chart or open `/?lens=dip` to start with a day of 15-minute candles. Choose **Replay** or drag the slider. The bar on the right rebuilds the selected candle minute by minute. X-ray shades the worst decline between closes so far. The main chart and JSON keep showing the full result. Click **Back to trace**, then **Widest candle** and **X-ray** to see the first observed high and low. Order within one minute is unknown.
+4. Open **Engine lab**. A separate WebSocket delivers a generated sequence with a duplicate, a late trade and a two-minute gap. It closes with code 1012. The same client transport used for live quotes reconnects and receives repaired history. The six checks use the public chart interface. The lab does not interrupt the market subscription.
 
 ## Embed the library
 
@@ -69,7 +70,21 @@ For a different question, use `chart.setSeries({ lens: 'dip' })` at a grouped in
 | [Highcharts Stock](https://www.highcharts.com/docs/stock/data-grouping) and [amCharts](https://www.amcharts.com/docs/v5/charts/xy-chart/axes/date-axis/) group dense data | **Candle X-ray** keeps the larger timeframe visible while showing the underlying minutes. First observed high and low times reveal their order only when they fall in different minutes. |
 | [Lightweight Charts](https://tradingview.github.io/lightweight-charts/examples/data/whitespace) supports explicit whitespace | **Gap inspector** counts absent base bars between observations and focuses the longest gap, even inside a grouped candle. It assumes continuous trading for the demo crypto markets. Session-based markets need a calendar. |
 | [ECharts data zoom](https://echarts.apache.org/en/option.html#dataZoom-inside) and [D3 zoom](https://d3js.org/d3-zoom) support direct manipulation | A common viewport model handles drag, wheel and pinch. Historical inspection stays anchored as ticks arrive, within retention limits. |
+| [TradingView](https://www.tradingview.com/support/solutions/43000516996-date-and-price-range-drawing-tools/) range tools measure one chosen span at a time | **Hidden drawdown strip** shows the drop hidden inside every visible candle at once, so the reader can find the candle worth inspecting. It reuses the trace calculation and never estimates a candle with missing minutes. |
 | [uPlot](https://github.com/leeoniya/uPlot) publishes Canvas streaming benchmarks | Keep static candles and the moving crosshair on separate layers. Measure the engine and browser frame intervals separately. |
+
+## Decisions and what didn't work
+
+- **The first browser reducer depended on arrival order.** One tick set produced revision 4 in one order and 3 in another. Two same-second prices without a sequence produced different opens. Ticks now order by timestamp, then sequence, then price, and repeated identities are ignored. The 1,000-seed test in `test/convergence.test.js` checks this. Price only breaks ties deterministically. Real trade order needs a source sequence.
+- **Duplicate filtering started on the server.** We moved every ordering, duplicate, revision and backfill rule into `public/lens/core.js` so the library works with raw ticks and no relay. The relay still filters to save bandwidth.
+- **Candles with missing minutes are skipped, not filled.** A missing minute can hold the peak or the trough. Hidden dip excludes those candles, and the strip hatches them. We rejected interpolation because it would invent a value.
+- **A first-time user could not find the 15-minute, one-day view.** `1h` candles and `1H` of history looked alike. We labelled the rows **Interval** and **Range** and added `/?lens=dip` to open the result directly.
+- **Hovering replaced the hidden-dip result mid-explanation.** X-ray now stays pinned to the dip. Strip inspection previews another candle and returns to the dip when the pointer leaves.
+- **The strip shares the chart's two canvases and listeners.** A separate panel would add layout and teardown paths. Our first mobile check caught a live correction showing a badge, resizing the plot and dropping the tapped candle. The tap now anchors to a timestamp, and the detail row reserves its height.
+- **Outliers stay on the price axis.** Clipping would hide a real print. A spike compresses other candles until it leaves the view. The edge test covers this.
+- **Confidence counts describe delivery history.** Two streams can end with identical candles but different revision counts. We report the counts instead of hiding them.
+- **Left out:** chat assistant, watchlist, extra symbols and indicators. Each would dilute the question the demo answers. We also did not attempt WebGL. Measurements in [BENCHMARKS.md](BENCHMARKS.md) show the 60 Hz misses occur outside our JavaScript callback, so a GPU renderer might help. That is untested.
+- **Not verified:** a physical phone (touch used Chrome emulation) and a Flutter port. [PORTING.md](PORTING.md) and `test/fixtures/golden.json` define what a port must reproduce.
 
 ## Architecture and checks
 
