@@ -1,4 +1,5 @@
 import WebSocket from 'ws'
+import { randomUUID } from 'node:crypto'
 import { bucket, lowerBound, Series } from './public/lens/core.js'
 
 const now = () => Math.floor(Date.now() / 1000)
@@ -57,20 +58,38 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
     if (demo) store.setHistory(demo.bars)
     feeds.set(symbol, {
       store, demo, seen: new Set(), latest: 0, sequence: 0, lastReceived: 0,
+      versions: new Map(),
       status: key ? 'Loading feed' : 'Simulation'
     })
+    capture(symbol)
   }
 
-  function snapshot(symbol) {
+  // Series replaces changed candles. Each version only copies references to the
+  // bounded history, so an agent can inspect the same data after the next tick.
+  function capture(symbol) {
     const feed = feeds.get(symbol)
-    return { type: 'history', bars: feed.store.bars, status: feed.status, simulated: Boolean(feed.demo) }
+    const version = randomUUID()
+    const snapshot = {
+      type: 'history', version, capturedAt: now(), bars: feed.store.bars.slice(),
+      status: feed.status, simulated: Boolean(feed.demo)
+    }
+    feed.versions.set(version, snapshot)
+    if (feed.versions.size > 120) feed.versions.delete(feed.versions.keys().next().value)
+    feed.current = snapshot
+    return snapshot
+  }
+
+  function snapshot(symbol, version) {
+    const feed = feeds.get(symbol)
+    return version == null ? feed.current : feed.versions.get(version)
   }
 
   function setStatus(symbol, status) {
     const feed = feeds.get(symbol)
     if (feed.status === status) return
     feed.status = status
-    publish(symbol, { type: 'status', status })
+    const { version } = capture(symbol)
+    publish(symbol, { type: 'status', status, version })
   }
 
   function tick(symbol, time, price) {
@@ -86,7 +105,8 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
     if (feed.store.push({ time, price, sequence: ++feed.sequence })) {
       const bars = feed.store.bars
       const bar = bars[lowerBound(bars, bucket(time, 60))]
-      publish(symbol, { type: 'bar', bar, status: feed.status })
+      const { version } = capture(symbol)
+      publish(symbol, { type: 'bar', bar, version, status: feed.status })
     }
   }
 
@@ -99,8 +119,8 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
       const fresh = await load(key, symbol)
       if (epoch !== generation || closed) return
       feed.store.reconcile(fresh, cutoff)
-      if (feed.status === 'Loading feed') setStatus(symbol, 'Awaiting ticks')
-      publish(symbol, snapshot(symbol))
+      if (feed.status === 'Loading feed') feed.status = 'Awaiting ticks'
+      publish(symbol, capture(symbol))
     } catch {
       if (epoch !== generation || closed) return
       console.warn('History unavailable for', symbol)
@@ -133,13 +153,14 @@ export function createFeed(key, publish, { Socket = WebSocket, load = history } 
       lastPacket = now()
       let msg
       try { msg = JSON.parse(data.toString()) } catch { return }
+      if (!msg || closed || epoch !== generation) return
       if (msg.event === 'price') {
         failures = 0
         tick(msg.symbol, Number(msg.timestamp), Number(msg.price))
       }
       if (msg.event === 'subscribe-status') {
         for (const symbol of symbols) {
-          if (msg.status === 'error' || (Array.isArray(msg.fails) && msg.fails.some(entry => entry.symbol === symbol))) {
+          if (msg.status === 'error' || (Array.isArray(msg.fails) && msg.fails.some(entry => entry?.symbol === symbol))) {
             setStatus(symbol, 'Feed error')
           }
         }

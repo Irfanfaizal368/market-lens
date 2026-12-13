@@ -42,3 +42,17 @@ test('relay recovers after a disconnect, repairs missing history and deduplicate
   t.mock.timers.tick(90000)
   assert.equal(sockets.length, 2)
 })
+
+test('agent snapshots stay fixed across ticks, are symbol scoped and expire within a bounded window', t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1800000000000 })
+  const relay = createFeed(null, () => {})
+  t.after(() => relay.close())
+  const first = relay.snapshot('BTC/USD')
+  const expected = structuredClone(first.bars.at(-1))
+  t.mock.timers.tick(1000)
+  assert.notEqual(relay.snapshot('BTC/USD').version, first.version)
+  assert.deepEqual(relay.snapshot('BTC/USD', first.version).bars.at(-1), expected)
+  assert.equal(relay.snapshot('ETH/USD', first.version), undefined)
+  t.mock.timers.tick(125000)
+  assert.equal(relay.snapshot('BTC/USD', first.version), undefined)
+})

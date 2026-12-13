@@ -102,7 +102,7 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 .foot button { font-size: 12px; height: 28px }
 #count { border-left: 1px solid var(--rule); padding-left: 18px }
 #jump { color: var(--accent); background: #1b2944 }
-#analysis { margin-top: 16px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px }
+#analysis { margin-top: 16px; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px }
 .insight {
   --tint: #be9bff;
   height: 88px;
@@ -113,6 +113,7 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
   white-space: normal;
 }
 #gaps { --tint: #efb866 }
+#widest { --tint: #89d6ff }
 .insight:hover, .insight[aria-pressed=true] { border-color: var(--tint); background: color-mix(in srgb,var(--tint) 6%,var(--panel)); color: var(--white) }
 .badge { background: color-mix(in srgb,var(--tint) 12%,transparent); color: var(--tint); padding: 10px; border-radius: 11px; display: flex }
 .badge svg { height: 21px; width: 21px }
@@ -122,16 +123,28 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 .arrow { margin-left: 10px; color: #8592a8 }
 .insight[aria-pressed=true] .arrow { transform: rotate(90deg); color: var(--tint) }
 #detail { padding: 12px 8px 0; gap: 12px; color: #c6d1df; font-size: 13px; line-height: 1.55 }
-#focus { margin-left: auto; flex: none; color: var(--accent); background: #1b2944 }
+#actions { flex: none; display: flex; margin-left: auto; gap: 6px }
+#focus { color: var(--accent); background: #1b2944 }
+#viewData { color: var(--accent) }
 dialog { width: min(540px,94vw); background: #111822; color: var(--white); padding: 28px; border: 1px solid #344053; border-radius: 16px }
 dialog::backdrop { background: #000a }
 dialog form { float: right }
 dialog button { font-size: 24px }
+#copyUrl { font-size: 13px; color: var(--accent); background: #1b2944 }
+#verified { font-size: 14px; font-weight: 550 }
 dialog p { line-height: 1.65; color: #b9c3d3 }
 dialog h2 { margin: 5px 0 16px; letter-spacing: -.6px }
 dialog h3 { font-size: 15px; margin: 24px 0 0 }
 dialog a { display: inline-block; margin: 0 14px 8px 0; color: var(--accent) }
 pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; color: #addcd5; font-size: 12px; border-radius: 7px; max-height: 240px }
+@media(max-width: 1150px) {
+  .insight { padding: 0 14px; gap: 10px }
+  .arrow { display: none }
+  .insight canvas { width: 24% }
+}
+@media(max-width: 960px) {
+  .badge { display: none }
+}
 @media(max-width: 840px) {
   .tools { padding: 0 8px; gap: 3px }
   .tools .separator { margin: 0 3px }
@@ -140,16 +153,17 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #inside div { min-width: 140px }
   #inside div:last-child { min-width: 180px }
   dl div:not(:first-child), #count { display: none }
-  .insight { padding: 0 14px; gap: 10px }
-  .arrow { margin: 0 }
+  .insight { padding: 0 10px; gap: 6px }
+  .metric strong { font-size: 15px }
   .quote { gap: 20px }
   .latest { padding-left: 20px }
   #legend { padding: 0 10px; gap: 12px }
   #ohlc { gap: 10px }
 }
 @media(max-width: 650px) {
-  #detail { font-size: 12px; padding-inline: 0; align-items: flex-start }
-  #focus { font-size: 12px; padding: 0 6px }
+  #detail { font-size: 12px; padding-inline: 0; align-items: flex-start; flex-direction: column; gap: 4px }
+  #actions { margin-left: 0 }
+  #actions button { font-size: 12px; padding: 0 6px }
   #inside { display: grid; grid-template-columns: 1fr 1fr; font-size: 11px }
   #inside canvas { width: 100%; grid-row: 1; grid-column: span 2; height: 50px }
   #inside small { font-size: 10px }
@@ -184,7 +198,7 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #panel { min-height: 360px }
   #plot { margin: 0 0 0 3px }
   #analysis { margin-top: 10px; gap: 8px }
-  .insight { height: 84px; align-items: start; flex-direction: column; justify-content: center; gap: 6px; padding: 0 12px }
+  .insight { height: 84px; align-items: start; flex-direction: column; justify-content: center; gap: 6px; padding: 0 9px }
   .metric { font-size: 12px }
   .metric strong { font-size: 15px; margin-top: 2px }
   .insight canvas { margin: 0; width: 100%; height: 20px }
@@ -192,11 +206,13 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #jump:not([hidden]) + time { display: none }
 }
 @media(max-width: 370px) {
-  #detail { flex-direction: column; gap: 4px }
-  #focus { margin-left: 0 }
   .insight { padding: 0 8px }
   .metric strong { font-size: 14px }
   #inside { grid-template-columns: 40% 1fr }
   #help, #sma, header .separator { display: none }
   #status { margin: 0 7px }
+}
+@media(max-width: 480px) {
+  .metric span { display: none }
+  .metric strong { font-size: clamp(11px, 3.5vw, 15px) }
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Series, Viewport, analyze, priceScale, movingAverage, frame } from '../public/lens/core.js'
+import { Series, Viewport, analyze, priceScale, movingAverage, frame, rangeData } from '../public/lens/core.js'
 import { parseHistory } from '../feed.js'
 
 const bar = (time, close, revision = 0) => ({ time, open: close, high: close, low: close, close, revision })
@@ -127,6 +127,21 @@ test('drawdown respects chronological order even when net return is positive', (
 test('SMA warms up from the left of the viewport and resets after a gap', () => {
   const data = history(10).filter(b => b.time !== 300)
   assert.deepEqual(movingAverage(data, 4, data.length, 3, 60).map(p => p.close), [4, 8, 9])
+})
+
+test('widest closed candle excludes the live bucket but includes a historical right edge', () => {
+  const s = new Series()
+  s.setHistory([bar(0, 1), { ...bar(60, 2), high: 8 }, { ...bar(120, 3), high: 20 }])
+  const widest = (from, to) => rangeData(s, from, to).stats.widest
+  assert.deepEqual(widest(0, 180), { time: 60, low: 2, high: 8, spread: 6 })
+  assert.deepEqual(widest(0, 120), widest(0, 180))
+  assert.equal(widest(120, 180), null)
+  s.push(bar(180, 2))
+  assert.equal(widest(0, 180).time, 120)
+  s.setInterval(300)
+  assert.equal(widest(0, 300), null)
+  s.push(bar(300, 50))
+  assert.deepEqual(widest(0, 600), { time: 0, high: 20, low: 1, spread: 19 })
 })
 
 test('price transforms are invertible on flat, negative and tiny values', () => {

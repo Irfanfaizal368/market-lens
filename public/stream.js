@@ -19,7 +19,7 @@ export function connect(symbol, status, receive) {
       const message = JSON.parse(event.data)
       if (message.status) status(message.status)
       if (message.type === 'history') attempts = 0
-      if (message.type === 'history' || message.type === 'bar') receive(message)
+      if (message.version) receive(message)
     }
     socket.onclose = () => {
       clearTimeout(watchdog)

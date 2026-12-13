@@ -51,10 +51,12 @@ export function createChart(container, config = {}) {
       if (config.onOverview) {
         const slots = new Map()
         for (const bar of f.visible) {
-          const column = Math.floor(120 * (bar.time - f.from) / (f.to - f.from))
-          slots.set(column, bar)
+          const column = Math.floor(120 * (bar.time + f.interval / 2 - f.from) / (f.to - f.from))
+          const spread = bar.high - bar.low
+          const previous = slots.get(column)
+          slots.set(column, { time: bar.time, close: bar.close, spread: Math.max(previous?.spread ?? 0, spread) })
         }
-        config.onOverview([...slots.values()].map(({ time, close }) => ({ time, close })))
+        config.onOverview([...slots.values()])
       }
     }
     if (destroyed) return
@@ -217,7 +219,7 @@ export function createChart(container, config = {}) {
     },
     setSeries({ type, averages, lens }) {
       if (type !== undefined && !['line', 'candles'].includes(type)) throw new RangeError('Invalid type')
-      if (lens !== undefined && ![null, 'trace', 'gaps'].includes(lens)) throw new RangeError('Invalid lens')
+      if (lens !== undefined && ![null, 'trace', 'gaps', 'widest'].includes(lens)) throw new RangeError('Invalid lens')
       if (averages && !averages.every(n => Number.isInteger(n) && n > 0)) throw new RangeError('Invalid period')
       if (type) options.type = type
       if (averages) options.averages = [...averages]

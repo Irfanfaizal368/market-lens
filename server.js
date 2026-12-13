@@ -35,13 +35,19 @@ function range(params, res) {
     res.writeHead(400).end('Invalid market, interval or range')
     return
   }
-  const { bars, simulated, status } = feed.snapshot(symbol)
+  const snapshot = feed.snapshot(symbol, params.get('version'))
+  if (!snapshot) {
+    res.writeHead(410, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify({ error: 'View expired. Open Developer API again to capture a new view.' }))
+    return
+  }
+  const { bars, simulated, status, version, capturedAt } = snapshot
   const store = new Series()
   store.setHistory(bars)
   store.setInterval(interval)
   const { visible, stats, gaps, averages } = rangeData(store, from, to, sma ? [sma] : [])
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
-  res.end(JSON.stringify({ symbol, interval, from, to, simulated, status,
+  res.end(JSON.stringify({ symbol, interval, from, to, version, capturedAt, simulated, status,
     stats, gaps, averages, bars: visible }))
 }
 

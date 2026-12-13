@@ -90,7 +90,7 @@ export class Series {
     const from = bucket(time, this.interval)
     const to = from + this.interval
     const bars = this.bars.slice(lowerBound(this.bars, from), lowerBound(this.bars, to))
-    const stats = analyze(bars)
+    const stats = analyze(bars, this.bars.at(-1)?.time)
     const highTime = bars.find(b => b.high === stats.high)?.time ?? null
     const lowTime = bars.find(b => b.low === stats.low)?.time ?? null
     return { from, to, step: this.step, highTime, lowTime, stats, bars: bars.map(b => ({ ...b })) }
@@ -198,11 +198,16 @@ function merge(group, bar) {
 }
 
 // Measure on consecutive observed closes, never infer a high/low ordering within a bar.
-export function analyze(bars) {
-  let peak, drawdown = null, high = -Infinity, low = Infinity
+export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
+  let peak, drawdown = null, widest = null, high = -Infinity, low = Infinity
   for (const bar of bars) {
     high = Math.max(high, bar.high)
     low = Math.min(low, bar.low)
+    // A later bucket confirms closure. On equal spreads prefer the earliest.
+    const spread = bar.high - bar.low
+    if (bar.time < provisionalTime && (!widest || spread > widest.spread)) {
+      widest = { time: bar.time, high: bar.high, low: bar.low, spread }
+    }
     if (!peak || bar.close >= peak.close) peak = bar
     if (peak.close <= 0) continue
     const drop = (bar.close - peak.close) / peak.close
@@ -212,7 +217,8 @@ export function analyze(bars) {
   }
   const open = bars[0]?.open
   const change = open ? (bars.at(-1).close - open) / Math.abs(open) : null
-  return { count: bars.length, high: bars.length ? high : null, low: bars.length ? low : null, change, drawdown }
+  return { count: bars.length, high: bars.length ? high : null, low: bars.length ? low : null,
+    change, drawdown, widest }
 }
 
 export function movingAverage(data, start, end, period, step) {
@@ -298,7 +304,7 @@ export function rangeData(series, from, to, periods = []) {
   const averages = periods.map(period => ({
     period, points: movingAverage(data, start, end, period, interval)
   }))
-  return { visible, averages, stats: analyze(visible), gaps: series.gaps(from, to) }
+  return { visible, averages, stats: analyze(visible, data.at(-1)?.time), gaps: series.gaps(from, to) }
 }
 
 export function frame(series, view, width, height, options, previousScale = null) {

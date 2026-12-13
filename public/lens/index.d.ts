@@ -19,6 +19,7 @@ export interface View {
     low: number | null
     change: number | null
     drawdown: null | { change: number; from: number; to: number; start: number; end: number }
+    widest: null | { time: number; high: number; low: number; spread: number }
   }
   gaps: { from: number; to: number; missing: number }[]
 }
@@ -30,12 +31,12 @@ export interface Config {
   autoSize?: boolean
   label?: string
   onView?: (view: View) => void
-  onOverview?: (points: { time: number; close: number }[]) => void
+  onOverview?: (points: { time: number; close: number; spread: number }[]) => void
   onInspect?: (bar: Candle | null, time: number | null) => void
 }
 export interface Chart {
   setHistory(history: Candle[], options?: { preserveView?: boolean }): void
-  setSeries(options: { type?: 'candles' | 'line'; averages?: number[]; lens?: 'trace' | 'gaps' | null }): void
+  setSeries(options: { type?: 'candles' | 'line'; averages?: number[]; lens?: 'trace' | 'gaps' | 'widest' | null }): void
   push(input: Tick | Candle): boolean
   inspectBucket(time: number): {
     from: number; to: number; step: number; bars: Candle[]; stats: View['stats']

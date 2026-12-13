@@ -121,6 +121,31 @@ export function renderBucket(canvas, detail) {
   candles(ctx, { visible: bars, center, spacing, y })
 }
 
+function drawWidest(ctx, f, format) {
+  const bar = f.stats.widest
+  if (!bar) return
+  const x = f.center(bar.time)
+  const high = f.y(bar.high), low = f.y(bar.low)
+  const halfWidth = Math.min(28, Math.max(7, f.spacing / 2))
+  ctx.fillStyle = '#82c9ff1e'
+  ctx.fillRect(x - halfWidth, 0, halfWidth * 2, f.bottom)
+  const tint = '#89d6ff'
+  const label = hhmm(bar.time) + ' · Δ ' + format(bar.spread)
+  const w = ctx.measureText(label).width + 14
+  const left = clamp(x - w / 2, 0, Math.max(0, f.right - w))
+  const above = high > 39 || f.bottom - low < 39
+  const y = above ? Math.max(12, high - 24) : low + 24
+  line(ctx, x, y, x, above ? high : low, tint, [2, 3])
+  for (const level of [high, low]) {
+    line(ctx, x - halfWidth, level, x + halfWidth, level, tint)
+    ctx.fillStyle = tint
+    ctx.beginPath()
+    ctx.arc(x, level, 3, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  tag(ctx, label, left, y, tint)
+}
+
 function drawTrace(ctx, f) {
   const d = f.stats.drawdown
   if (!d) return
@@ -181,6 +206,7 @@ export function render(ctx, f, options) {
   else candles(ctx, f)
   f.averages.forEach(({ points }, i) => path(ctx, f, points, i ? '#ffbd74' : '#81aaff'))
   if (options.lens === 'trace') drawTrace(ctx, f)
+  if (options.lens === 'widest') drawWidest(ctx, f, options.format)
   if (options.lens === 'gaps') gapLabels(ctx, f)
   ctx.restore()
   const last = f.visible.at(-1)

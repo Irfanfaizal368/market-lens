@@ -78,18 +78,27 @@
     <div id="analysis" aria-label="Visible range analysis">
       <button class="insight" id="trace" aria-pressed="false">
         <span class="badge"><svg viewBox="0 0 24 24"><path d="m2 6 7 7 4-4 8 9m0-7v7h-7"/></svg></span>
-        <span class="metric">Drawdown trace<strong id="drop">—</strong></span>
+        <span class="metric">Drawdown<span> trace</span><strong id="drop">—</strong></span>
         <canvas width="240" height="68" id="spark" aria-hidden="true"></canvas>
+        <svg class="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+      </button>
+      <button class="insight" id="widest" aria-pressed="false" title="Find the widest closed candle in this view">
+        <span class="badge"><svg viewBox="0 0 24 24"><path d="M4 3h16M4 21h16M12 6v12m-4-8 4-4 4 4m-8 4 4 4 4-4"/></svg></span>
+        <span class="metric">Widest<span> candle</span><strong id="spread">—</strong></span>
+        <canvas width="240" height="68" id="spreads" aria-hidden="true"></canvas>
         <svg class="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
       </button>
       <button class="insight" id="gaps" aria-pressed="false">
         <span class="badge"><svg viewBox="0 0 24 24"><path d="M4 6v12m5-15v18m6-14v10m5-12v14"/></svg></span>
-        <span class="metric">Gap inspector<strong id="missing">—</strong></span>
+        <span class="metric">Gap<span> inspector</span><strong id="missing">—</strong></span>
         <canvas width="240" height="68" id="coverage" aria-hidden="true"></canvas>
         <svg class="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
       </button>
     </div>
-    <div id="detail" hidden><span id="explain"></span><button id="focus">Focus interval</button></div>
+    <div id="detail" hidden>
+      <span id="explain"></span>
+      <div id="actions"><button id="viewData">View JSON</button><button id="focus">Focus interval</button></div>
+    </div>
   </main>
   <dialog id="modal">
     <form method="dialog"><button aria-label="Close" title="Close">×</button></form>
@@ -101,12 +110,21 @@
       <p>Find the deepest peak-to-trough loss between visible closes, including the forming candle. Inspect the path a simple start-to-end return hides.</p>
       <h3>Candle X-ray</h3>
       <p>See the minutes inside a larger candle without leaving your position. Starting from 1m opens 15m. The times show the first observed high and low. If both happened in the same minute their order is unknown.</p>
+      <h3>Widest candle</h3>
+      <p>Find the largest observed high-to-low range among closed candles. A later candle confirms closure. Ties favor the earliest candle. Turn on X-ray to see the underlying minutes. View JSON gives an agent the same calculation.</p>
       <h3>Gap inspector</h3>
       <p>Amber marks indicate missing one-minute bars, even inside grouped candles. They mark unobserved time. Prices during a gap are unknown.</p>
       <p id="source"></p>
     </div>
     <div id="developer">
       <h2>Developer API</h2>
+      <h3 id="verified" role="status"></h3>
+      <p>The JSON link captures this view while prices keep moving. It expires after 120 feed updates or a server restart.</p>
+      <a id="endpoint" target="_blank" rel="noopener">Open snapshot JSON ↗</a>
+      <button id="copyUrl">Copy API link</button>
+      <pre id="sample"></pre>
+      <h3>Integration</h3>
+      <a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a>
       <a href="/bench.html" target="_blank" rel="noopener">Run browser benchmark ↗</a>
       <p>Mount in any sized element. Timestamps are Unix seconds in UTC.</p>
       <pre>import { createChart } from '/lens/index.js'
@@ -117,11 +135,6 @@ chart.push({ time, price })
 chart.setTimeframe(300)
 const view = chart.inspect()
 chart.destroy()</pre>
-      <h3>Current view</h3>
-      <p>Frozen snapshot of this viewport. The HTTP endpoint reads the latest server data for the same range.</p>
-      <a id="endpoint" target="_blank" rel="noopener">Open range JSON ↗</a>
-      <a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a>
-      <pre id="sample"></pre>
     </div>
   </dialog>
 </body>
