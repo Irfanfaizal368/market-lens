@@ -3,13 +3,15 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createFeed, symbols } from './feed.js'
+import { replay } from './replay.js'
 import { Series, rangeData } from './public/lens/core.js'
 
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript',
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.ts': 'text/plain' }
 const files = new Map()
 for (const path of ['/index.html', '/style.css', '/inter.woff2', '/OFL.txt', '/mark.svg',
-  '/app.js', '/stream.js', '/bench.html', '/lens/index.js', '/lens/core.js', '/lens/render.js', '/lens/index.d.ts']) {
+  '/app.js', '/stream.js', '/bench.html', '/lab.html', '/lab.js',
+  '/lens/index.js', '/lens/core.js', '/lens/render.js', '/lens/index.d.ts']) {
   files.set(path, await readFile(new URL('./public' + path, import.meta.url)))
 }
 
@@ -30,6 +32,19 @@ function range(params, res) {
   const sma = Number(params.get('sma') ?? 0)
   const from = Number(params.get('from') ?? 0)
   const to = Number(params.get('to') ?? Date.now() / 1000 + 3600)
+  const trace = params.get('trace') === '1'
+  let selection = trace ? null : undefined
+  if (params.has('riskFrom') || params.has('riskTo')) {
+    const start = Number(params.get('riskFrom'))
+    const end = Number(params.get('riskTo'))
+    if (!trace || !params.get('riskFrom') || !params.get('riskTo') ||
+        !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start < 0 || end > 8640000000000 || start >= end || start % 60 || end % 60) {
+      res.writeHead(400).end('Invalid measurement range')
+      return
+    }
+    selection = { from: start, to: end }
+  }
   if (!symbols.includes(symbol) || ![60, 300, 900, 3600].includes(interval) || ![0, 20].includes(sma) ||
       !Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
     res.writeHead(400).end('Invalid market, interval or range')
@@ -45,10 +60,11 @@ function range(params, res) {
   const store = new Series()
   store.setHistory(bars)
   store.setInterval(interval)
-  const { visible, stats, gaps, averages } = rangeData(store, from, to, sma ? [sma] : [])
+  const { visible, stats, gaps, averages, risk } = rangeData(store, from, to, sma ? [sma] : [], selection)
+  const xray = params.get('xray') === 'widest' && stats.widest ? store.inspectBucket(stats.widest.time) : undefined
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify({ symbol, interval, from, to, version, capturedAt, simulated, status,
-    lastQuoteAt, receivedAt, stats, gaps, averages, bars: visible }))
+    lastQuoteAt, receivedAt, stats, gaps, risk, xray, averages, bars: visible }))
 }
 
 const server = createServer((req, res) => {
@@ -58,6 +74,7 @@ const server = createServer((req, res) => {
   if (path === '/health') return res.end('ok')
   if (path === '/api/chart') return range(url.searchParams, res)
   if (!files.has(path)) return res.writeHead(404).end()
+  if (path.startsWith('/lens/')) res.setHeader('Access-Control-Allow-Origin', '*')
   res.writeHead(200, { 'Content-Type': types[extname(path)], 'Cache-Control': 'no-cache' })
   res.end(files.get(path))
 })
@@ -65,12 +82,14 @@ server.on('upgrade', (req, socket, head) => {
   const url = URL.parse(req.url, 'http://localhost')
   if (!url) return socket.destroy()
   const symbol = url.searchParams.get('symbol')
-  if (url.pathname !== '/feed' || !symbols.includes(symbol)) return socket.destroy()
+  const lab = url.pathname === '/lab-feed'
+  if (!lab && (url.pathname !== '/feed' || !symbols.includes(symbol))) return socket.destroy()
   wsServer.handleUpgrade(req, socket, head, client => {
-    client.symbol = symbol
     client.alive = true
     client.on('pong', () => { client.alive = true })
     client.on('error', () => client.terminate())
+    if (lab) return replay(client, url.searchParams.has('resume'))
+    client.symbol = symbol
     client.send(JSON.stringify(feed.snapshot(symbol)))
   })
 })

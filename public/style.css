@@ -58,6 +58,8 @@ header {
 #status.live, .positive { color: var(--up) }
 #status.error, .negative { color: var(--down) }
 #help svg { width: 20px; height: 20px }
+#lab { color: #aeb9ca; text-decoration: none; font-size: 13px; font-weight: 530; display: flex; align-items: center; gap: 7px; padding: 7px }
+#lab:hover { color: white }
 main {
   width: min(94%, 1560px);
   min-height: calc(100svh - 66px);
@@ -88,6 +90,31 @@ dd { font-size: 15px; font-weight: 560; margin-top: 6px; min-width: 84px }
 #timeframes button { min-width: 40px }
 #sma svg { color: var(--accent) }
 #xray svg { color: #9eb6ff }
+#measure { color: #c8afff }
+#measure[aria-pressed=true] { background: #3b2956 }
+#hint { color: #cfb8ff }
+#legend:has(#hint:not([hidden])) :is(#when, #ohlc) { display: none }
+#risk {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 3vw, 58px);
+  border-top: 1px solid var(--rule);
+  background: linear-gradient(105deg, #1c1d30, #131925 60%);
+  padding: 13px 22px;
+  font-size: 13px;
+}
+#risk small { margin: 0; font-size: 12px; line-height: 1.5 }
+#risk b { font-weight: 580; line-height: 1.65 }
+#risk .risk-title { min-width: 155px }
+#risk .risk-title b, #hiddenDrop { color: #d3baff }
+#clear { color: #cfb8ff; padding: 0; height: 21px; font-size: 12px }
+.depth { flex: 1; max-width: 560px; display: grid; gap: 3px; font-size: 12px; margin-right: auto }
+.depth div { display: flex; align-items: center; color: #b0bed7; gap: 10px }
+.depth div:last-child { color: #cdb2ff }
+.depth span { width: 65px }
+.depth b { min-width: 57px; text-align: end }
+.depth i { flex: 1; height: 5px; background: #2c3445; border-radius: 4px }
+.depth i::before { content: ''; display: block; width: var(--depth); height: 100%; background: currentColor; border-radius: inherit }
 #inside { display: flex; border-top: 1px solid var(--rule); gap: 18px; padding: 10px 22px; align-items: center; font-size: 13px }
 #inside canvas { flex: 1; min-width: 0; width: 0; height: 68px }
 #inside div { min-width: 180px }
@@ -144,6 +171,13 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
 }
 @media(max-width: 960px) {
   .badge { display: none }
+  #risk { padding: 10px 14px; gap: 15px }
+  #risk .risk-title { min-width: 125px }
+  #measure svg { display: none }
+}
+@media(max-width: 940px) {
+  .tools { gap: 3px; padding: 0 8px }
+  .tools .separator { margin: 0 3px }
 }
 @media(max-width: 840px) {
   .tools { padding: 0 8px; gap: 3px }
@@ -159,8 +193,20 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   .latest { padding-left: 20px }
   #legend { padding: 0 10px; gap: 12px }
   #ohlc { gap: 10px }
+  #risk { font-size: 12px; gap: 10px }
+  #risk small { font-size: 11px }
+}
+@media(max-width: 760px) {
+  .zoom { display: none }
+  #risk { display: grid; grid-template-columns: 1fr 1fr; padding: 8px 10px; gap: 5px 12px }
+  .risk-title { grid-column: span 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+  .risk-title #clear { margin-left: auto }
+  .depth { grid-row: 2; grid-column: span 2; width: 100%; max-width: none; gap: 0 }
+  #difference, #risk > div:last-child { display: flex; justify-content: space-between; align-items: center; gap: 6px }
+  #risk .depth:has(#groupRow[hidden]) + #difference + div { grid-column: span 2 }
 }
 @media(max-width: 650px) {
+  #lab span { display: none }
   #detail { font-size: 12px; padding-inline: 0; align-items: flex-start; flex-direction: column; gap: 4px }
   #actions { margin-left: 0 }
   #actions button { font-size: 12px; padding: 0 6px }
@@ -196,6 +242,7 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   #ohlc { width: 100%; justify-content: space-between; gap: 1px }
   #ohlc b { margin-left: 2px }
   #panel { min-height: 360px }
+  #panel:has(#risk:not([hidden])) { min-height: 427px }
   #plot { margin: 0 0 0 3px }
   #analysis { margin-top: 10px; gap: 8px }
   .insight { height: 84px; align-items: start; flex-direction: column; justify-content: center; gap: 6px; padding: 0 9px }
@@ -205,12 +252,27 @@ pre { padding: 15px; overflow: auto; line-height: 1.55; background: #090e16; col
   .foot { height: 38px; font-size: 11px; padding-right: 10px }
   #jump:not([hidden]) + time { display: none }
 }
+@media(max-width: 480px) {
+  .tools button, #timeframes button { padding: 0 4px; min-width: 27px; font-size: 11px }
+  #sma span { display: none }
+  #sma svg { display: block }
+  #risk small { font-size: 10px }
+  #risk b { font-size: 11px }
+  #risk { gap: 3px 10px }
+  #risk .risk-title { gap: 3px 8px }
+  #clear { font-size: 10px }
+  #risk:has(#clear:not([hidden])) .risk-title small { display: none }
+  #difference, #risk > div:last-child { flex-wrap: wrap; gap: 0 5px }
+}
 @media(max-width: 370px) {
+  #lab { display: none }
   .insight { padding: 0 8px }
   .metric strong { font-size: 14px }
   #inside { grid-template-columns: 40% 1fr }
   #help, #sma, header .separator { display: none }
   #status { margin: 0 7px }
+  #expand { display: none }
+  #risk b { font-size: 10px }
 }
 @media(max-width: 480px) {
   .metric span { display: none }

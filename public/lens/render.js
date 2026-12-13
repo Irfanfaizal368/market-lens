@@ -28,7 +28,7 @@ function tag(ctx, text, x, y, color, foreground = '#080e16') {
   ctx.fillText(text, x + 7, y)
 }
 
-function axes(ctx, f, format) {
+function axes(ctx, f, format, lastY) {
   const raw = (f.to - f.from) / Math.max(1, f.right / 106)
   const step = steps.find(s => s >= raw) ?? Math.ceil(raw / 86400) * 86400
   for (let t = Math.ceil(f.from / step) * step; t < f.to; t += step) {
@@ -43,8 +43,10 @@ function axes(ctx, f, format) {
     const y = Math.round(f.y(value)) + 0.5
     if (y < 9 || y > f.bottom - 9) continue
     line(ctx, 0, y, f.right, y, grid)
-    ctx.fillStyle = ink
-    ctx.fillText(format(value), f.right + 11, y)
+    if (lastY == null || Math.abs(y - lastY) >= 20) {
+      ctx.fillStyle = ink
+      ctx.fillText(format(value), f.right + 11, y)
+    }
   }
   line(ctx, f.right + 0.5, 0, f.right + 0.5, f.bottom, grid)
   line(ctx, 0, f.bottom + 0.5, f.right, f.bottom + 0.5, grid)
@@ -116,9 +118,23 @@ export function renderBucket(canvas, detail) {
   const spacing = width * step / (to - from)
   const center = time => spacing * ((time - from) / step + 0.5)
   const y = value => stats.high === stats.low ? height / 2
-    : 6 + (height - 12) * (stats.high - value) / (stats.high - stats.low)
+    : 9 + (height - 18) * (stats.high - value) / (stats.high - stats.low)
   line(ctx, 0, y(bars[0].open), width, y(bars[0].open), '#43516a', [3, 4])
+  for (let i = 1; i < bars.length; i++) {
+    const gapStart = bars[i - 1].time + step
+    if (bars[i].time === gapStart) continue
+    ctx.fillStyle = '#f6b7542a'
+    ctx.fillRect(center(gapStart) - spacing / 2, 0, center(bars[i].time) - center(gapStart), height)
+  }
   candles(ctx, { visible: bars, center, spacing, y })
+  for (const [time, value, color] of [[detail.highTime, stats.high, up], [detail.lowTime, stats.low, down]]) {
+    ctx.fillStyle = color
+    ctx.beginPath()
+    ctx.arc(center(time), y(value), 3.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#10151e'
+    ctx.stroke()
+  }
 }
 
 function drawWidest(ctx, f, format) {
@@ -146,24 +162,47 @@ function drawWidest(ctx, f, format) {
   tag(ctx, label, left, y, tint)
 }
 
+export function selectionBand(ctx, f, selection) {
+  const left = clamp(f.x(selection.from), 0, f.right)
+  const right = clamp(f.x(selection.to), 0, f.right)
+  if (right <= left) return
+  ctx.fillStyle = '#ae88ff19'
+  ctx.fillRect(left, 0, right - left, f.bottom)
+  for (const x of [left, right]) {
+    line(ctx, x, 0, x, f.bottom, '#c6acff', [4, 4])
+    ctx.fillStyle = '#c6acff'
+    ctx.fillRect(x - 1.5, f.bottom / 2 - 9, 3, 18)
+  }
+}
+
 function drawTrace(ctx, f) {
-  const d = f.stats.drawdown
+  const d = f.risk?.drawdown
   if (!d) return
-  const x1 = f.center(d.from), x2 = f.center(d.to), y1 = f.y(d.start), y2 = f.y(d.end)
+  const center = t => f.x(t + f.step / 2)
+  const x1 = center(d.from), x2 = center(d.to), y1 = f.y(d.start), y2 = f.y(d.end)
+  const finish = center(f.risk.recoveredAt ?? f.risk.last)
+  if (finish < 0 || x1 > f.right) return
   const shade = ctx.createLinearGradient(0, y1, 0, y2)
   shade.addColorStop(0, '#b392ff12')
   shade.addColorStop(1, '#aa86ff47')
   ctx.fillStyle = shade
   ctx.fillRect(x1, y1, x2 - x1, y2 - y1)
-  line(ctx, x1, y1, x2, y2, '#d7c5ff', [4, 3])
-  for (const [x, y] of [[x1, y1], [x2, y2]]) {
-    ctx.fillStyle = '#cfb6ff'
+  line(ctx, x1, y1, finish, y1, '#c7aaff', [4, 4])
+  // Trace actual close observations and break at every missing base bar.
+  path(ctx, { center, y: f.y, interval: f.step }, f.riskPath, '#d4bdff')
+  const markers = [[x1, y1, '#cfb6ff'], [x2, y2, '#cfb6ff']]
+  if (f.risk.recoveredAt != null) markers.push([finish, y1, up])
+  for (const [x, y, color] of markers) {
+    ctx.fillStyle = color
     ctx.beginPath()
-    ctx.arc(x, y, 4, 0, Math.PI * 2)
+    ctx.arc(x, y, 4.5, 0, Math.PI * 2)
     ctx.fill()
+    ctx.strokeStyle = '#171529'
+    ctx.stroke()
   }
-  const label = (d.change * 100).toFixed(2) + '%  ·  ' + ((d.to - d.from) / f.interval) + ' intervals'
-  tag(ctx, label, clamp((x1 + x2) / 2 - 70, 0, Math.max(0, f.right - ctx.measureText(label).width - 14)),
+  if (x2 < 0 || x2 > f.right) return
+  const label = (d.change * 100).toFixed(2) + '%  ·  ' + hhmm(d.to)
+  tag(ctx, label, clamp(x2 - 55, 0, Math.max(0, f.right - ctx.measureText(label).width - 14)),
     clamp(y2 + 19, 13, f.bottom - 13), '#cbb5ff')
 }
 
@@ -196,11 +235,14 @@ export function render(ctx, f, options) {
   ctx.clearRect(0, 0, f.width, f.height)
   ctx.font = '11px ' + fonts
   ctx.textBaseline = 'middle'
-  axes(ctx, f, options.format)
+  const last = f.visible.at(-1)
+  const lastY = last && clamp(f.y(last.close), 11, f.bottom - 11)
+  axes(ctx, f, options.format, lastY)
   ctx.save()
   ctx.beginPath()
   ctx.rect(0, 0, f.right, f.bottom)
   ctx.clip()
+  if (f.selection) selectionBand(ctx, f, f.selection)
   drawGaps(ctx, f, options.lens === 'gaps')
   if (options.type === 'line') path(ctx, f, f.visible, accent, true)
   else candles(ctx, f)
@@ -209,12 +251,11 @@ export function render(ctx, f, options) {
   if (options.lens === 'widest') drawWidest(ctx, f, options.format)
   if (options.lens === 'gaps') gapLabels(ctx, f)
   ctx.restore()
-  const last = f.visible.at(-1)
   if (last) {
     const color = last.close >= last.open ? up : down
     const y = f.y(last.close)
     line(ctx, 0, y, f.right, y, color + 'aa', [3, 4])
-    tag(ctx, options.format(last.close), f.right + 3, clamp(y, 11, f.bottom - 11), color)
+    tag(ctx, options.format(last.close), f.right + 3, lastY, color)
   } else {
     ctx.fillStyle = ink
     ctx.fillText('No bars in view', Math.max(4, f.right / 2 - 52), f.bottom / 2)

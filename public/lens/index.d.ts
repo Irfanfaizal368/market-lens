@@ -8,6 +8,23 @@ export interface Candle {
   revision?: number
 }
 export interface Tick { time: number; price: number; sequence?: number }
+export interface Drawdown { change: number; from: number; to: number; start: number; end: number }
+export interface Selection { from: number; to: number }
+export interface Measurement {
+  from: number
+  to: number
+  first: number
+  last: number
+  step: number
+  observed: number
+  missing: number
+  provisional: boolean
+  change: number | null
+  drawdown: Drawdown | null
+  grouped: Drawdown | null
+  hidden: number
+  recoveredAt: number | null
+}
 export interface View {
   from: number
   to: number
@@ -18,10 +35,12 @@ export interface View {
     high: number | null
     low: number | null
     change: number | null
-    drawdown: null | { change: number; from: number; to: number; start: number; end: number }
+    drawdown: Drawdown | null
     widest: null | { time: number; high: number; low: number; spread: number }
   }
   gaps: { from: number; to: number; missing: number }[]
+  risk: Measurement | null
+  selection: Selection | null
 }
 export interface Config {
   baseInterval?: number
@@ -31,6 +50,7 @@ export interface Config {
   autoSize?: boolean
   label?: string
   onView?: (view: View) => void
+  onSelect?: (selection: Selection | null) => void
   onOverview?: (points: { time: number; close: number; spread: number }[]) => void
   onInspect?: (bar: Candle | null, time: number | null) => void
 }
@@ -38,6 +58,10 @@ export interface Chart {
   setHistory(history: Candle[], options?: { preserveView?: boolean }): void
   setSeries(options: { type?: 'candles' | 'line'; averages?: number[]; lens?: 'trace' | 'gaps' | 'widest' | null }): void
   push(input: Tick | Candle): boolean
+  /** Compare base and grouped closes on the step-aligned range [from, to). */
+  measure(from: number, to: number): Measurement | null
+  setSelecting(enabled: boolean): void
+  clearSelection(): void
   inspectBucket(time: number): {
     from: number; to: number; step: number; bars: Candle[]; stats: View['stats']
     highTime: number | null; lowTime: number | null

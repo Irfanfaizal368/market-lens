@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Engine lab · MarketLens</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="/lab.js"></script>
+  <style>
+    a { color: var(--accent); text-decoration: none }
+    a:hover { text-decoration: underline }
+    .brand { color: var(--white) }
+    main { width: min(94%, 1240px); padding: clamp(16px,4vh,48px) 0 }
+    h1 { font-size: clamp(22px,3vw,32px); letter-spacing: -1px; margin: 0 }
+    p { color: #aab7ca; margin: 8px 0 20px; line-height: 1.6 }
+    h2 { margin: 0; font-size: 15px; font-weight: 580 }
+    .grid { display: grid; grid-template-columns: minmax(0,1fr) 350px; gap: 16px }
+    section, aside, details { border: 1px solid var(--rule); border-radius: 14px; background: var(--panel); overflow: hidden }
+    section { display: flex; flex-direction: column }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px }
+    section .row, aside .row { border-bottom: 1px solid var(--rule) }
+    #stage { flex: 1; min-height: 280px; contain: strict; margin: 15px 4px 0 10px }
+    #summary { color: #c6d5f6; font-size: 13px; padding: 16px 18px; border-top: 1px solid var(--rule); line-height: 1.55; min-height: 74px }
+    #progress { color: var(--accent); font-weight: 580; font-size: 13px }
+    ol { list-style: none; padding: 0 18px; margin: 0 }
+    li { padding: 13px 0 13px 26px; color: var(--muted); position: relative }
+    li + li { border-top: 1px solid var(--rule) }
+    li::before { content: ''; position: absolute; top: 18px; left: 2px; width: 8px; height: 8px; border: 1px solid #566278; border-radius: 50% }
+    li[data-pass] { color: var(--white) }
+    li[data-pass]::before { background: var(--up); border-color: var(--up) }
+    li[data-pass=false]::before { background: var(--down); border-color: var(--down) }
+    li small { line-height: 1.4; margin-top: 3px }
+    button { padding: 0 14px; background: #27375d; color: #c3d2ff }
+    #run { background: #516eff; color: white }
+    #run:disabled { background: #293652; color: #c2cff6; cursor: progress }
+    details { margin-top: 16px }
+    summary { cursor: pointer; padding: 16px 18px; font-weight: 550 }
+    pre { margin: 0 18px; max-height: none }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr }
+      #stage { min-height: 230px }
+      ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px }
+      li:nth-child(2) { border: 0 }
+    }
+    @media (max-width: 540px) {
+      body { font-size: 12px }
+      .row, #summary { padding: 10px }
+      #summary { min-height: 85px }
+      ol { padding: 0 8px }
+      li { padding: 10px 0 10px 18px }
+      li::before { top: 12px }
+      li small { font-size: 11px }
+      .row a { font-size: 11px }
+      h2 { font-size: 13px }
+      button { padding: 0 8px; font-size: 12px }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="32" height="32" alt="">MarketLens</a>
+    <span class="spacer"></span>
+    <a href="/bench.html">Browser benchmark ↗</a>
+  </header>
+  <main>
+    <h1>Feed recovery lab</h1>
+    <p>Simulated prices over a real WebSocket. Watch a late tick change the high, two minutes disappear and a new connection fill the gap.</p>
+    <div class="grid">
+      <section>
+        <div class="row"><h2>Test series · 1m · UTC</h2><button id="run">Run replay</button></div>
+        <div id="stage"></div>
+        <output id="summary" aria-live="polite">Waiting for the first snapshot…</output>
+      </section>
+      <aside>
+        <div class="row"><h2>Public API checks</h2><span id="progress">0 / 6 passed</span></div>
+        <ol>
+          <li>Load history<small>36 one-minute candles</small></li>
+          <li>Reject a duplicate<small>Same timestamp and price</small></li>
+          <li>Apply a late tick<small>Update high, preserve latest close</small></li>
+          <li>Detect missing minutes<small>12:37 and 12:38 UTC</small></li>
+          <li>Reconnect WebSocket<small>Server closes the test connection</small></li>
+          <li>Reconcile history<small>Restore both missing candles</small></li>
+        </ol>
+      </aside>
+    </div>
+    <details>
+      <summary>Embed a chart in plain HTML</summary>
+      <pre id="snippet">&lt;div id="chart" style="height: 340px"&gt;&lt;/div&gt;
+&lt;script type="module"&gt;
+  import { createChart } from './lens/index.js'
+  const chart = createChart(document.querySelector('#chart'))
+  chart.setHistory([
+    { time: 0, open: 100, high: 104, low: 98, close: 103 },
+    { time: 60, open: 103, high: 109, low: 102, close: 107 }
+  ])
+  chart.setSeries({ type: 'candles', lens: 'trace' })
+  chart.push({ time: 122, price: 102 })
+  console.log(chart.measure(0, 180))
+  window.addEventListener('pagehide', () =&gt; chart.destroy(), { once: true })
+&lt;/script&gt;</pre>
+      <div class="row"><a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a><button id="copy">Copy HTML</button></div>
+    </details>
+    <p>Paste the example into a blank HTML page. It loads the chart from this site. The host application owns its data connection.</p>
+  </main>
+</body>
+</html>

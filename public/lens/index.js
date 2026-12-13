@@ -1,16 +1,19 @@
-import { Series, Viewport, clamp, frame } from './core.js'
-import { render, crosshair } from './render.js'
+import { Series, Viewport, clamp, frame, measure, bucket } from './core.js'
+import { render, crosshair, selectionBand } from './render.js'
 
 function snapshot(f) {
   return { from: f.from, to: f.to, interval: f.interval, follow: f.follow,
-    stats: structuredClone(f.stats), gaps: structuredClone(f.gaps) }
+    selection: f.selection && { ...f.selection },
+    stats: structuredClone(f.stats), gaps: structuredClone(f.gaps), risk: structuredClone(f.risk) }
 }
 
 export function createChart(container, config = {}) {
   const series = new Series(config.baseInterval, config.capacity)
   let view = new Viewport(config.visibleBars ?? 110)
+  if (!Number.isFinite(view.count) || view.count <= 0) throw new RangeError('Invalid visible bar count')
   view.sync(series)
   const precision = config.precision ?? 2
+  if (!Number.isInteger(precision) || precision < 0 || precision > 20) throw new RangeError('Invalid price precision')
   const format = new Intl.NumberFormat('en-US', { minimumFractionDigits: precision, maximumFractionDigits: precision }).format
   const options = { type: 'candles', lens: null, averages: [], precision, format }
   const doc = container.ownerDocument
@@ -34,6 +37,7 @@ export function createChart(container, config = {}) {
   let current, cursor, holdTimer, previousScale
   const touches = new Map()
   let inspecting = false, dragged = false
+  let selecting = false, brush = null
 
   function getFrame() {
     return current ??= frame(series, view, width, height, options, previousScale)
@@ -61,6 +65,7 @@ export function createChart(container, config = {}) {
     }
     if (destroyed) return
     const hover = crosshair(overlay, f, cursor, format)
+    if (brush) selectionBand(overlay, f, brush.range)
     const bar = hover ? hover.bar : f.visible.at(-1)
     config.onInspect?.(bar ? { ...bar } : null, hover?.time ?? null)
   }
@@ -78,6 +83,7 @@ export function createChart(container, config = {}) {
 
   function resize(w = container.clientWidth, h = container.clientHeight) {
     if (destroyed) return
+    if (![w, h].every(n => Number.isFinite(n) && n >= 0)) throw new RangeError('Invalid chart dimensions')
     const dpr = Math.min(3, win.devicePixelRatio || 1)
     if (width === w && height === h && dpr === ratio) return
     width = Math.max(1, w)
@@ -124,6 +130,34 @@ export function createChart(container, config = {}) {
     return { x: (event.clientX - box.left) * width / box.width, y: (event.clientY - box.top) * height / box.height }
   }
 
+  function snappedTime(point) {
+    const f = getFrame()
+    const time = bucket(f.time(clamp(point.x, 0, f.right)), f.interval)
+    return clamp(time, f.visible[0].time, f.visible.at(-1).time)
+  }
+
+  function extendSelection(start, end) {
+    return { from: Math.min(start, end), to: Math.max(start, end) + series.interval }
+  }
+
+  function setSelecting(enabled) {
+    if (destroyed) return
+    selecting = enabled
+    brush = null
+    surface.style.cursor = selecting ? 'col-resize' : 'crosshair'
+    schedule(false)
+  }
+
+  function select(range) {
+    if (destroyed) return
+    setSelecting(false)
+    options.selection = range
+    if (range) options.lens = 'trace'
+    cursor = null
+    schedule()
+    config.onSelect?.(range && { ...range })
+  }
+
   function on(target, type, fn) {
     target.addEventListener(type, fn, { signal: events.signal, passive: false })
   }
@@ -131,12 +165,32 @@ export function createChart(container, config = {}) {
   if (config.autoSize !== false) on(win, 'resize', () => resize())
   on(surface, 'wheel', event => {
     event.preventDefault()
+    if (brush) return
     const right = getFrame().right
     if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) pan(event.deltaX / right)
     else zoom(Math.exp(clamp(event.deltaY * (event.deltaMode ? 0.045 : 0.002), -0.55, 0.55)), position(event).x / right)
   })
-  on(surface, 'dblclick', () => follow(config.visibleBars ?? 110))
+  on(surface, 'dblclick', () => {
+    if (options.selection) select(null)
+    follow(config.visibleBars ?? 110)
+  })
   on(host, 'keydown', event => {
+    if (event.key === 'Escape' && (brush || selecting || options.selection)) {
+      event.preventDefault()
+      select(null)
+      return
+    }
+    if (config.onSelect && event.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault()
+      const bars = getFrame().visible
+      if (!bars.length) return
+      const prior = options.selection
+      const end = prior?.to ?? bars.at(-1).time + series.interval
+      const delta = (event.key === 'ArrowLeft' ? -1 : 1) * series.interval
+      const from = clamp((prior?.from ?? end - series.interval) + delta, bars[0].time, end - series.interval)
+      if (from < end && from >= 0) select({ from, to: end })
+      return
+    }
     const keys = {
       ArrowLeft: () => pan(-0.15), ArrowRight: () => pan(0.15),
       '+': () => zoom(0.75), '=': () => zoom(0.75), '-': () => zoom(1.33),
@@ -156,6 +210,14 @@ export function createChart(container, config = {}) {
     inspecting = false
     dragged = touches.size > 1
     cursor = null
+    if (touches.size > 1) brush = null
+    else if ((selecting || (event.shiftKey && config.onSelect)) && getFrame().visible.length) {
+      const start = snappedTime(point)
+      brush = { start, range: extendSelection(start, start) }
+      surface.style.cursor = 'col-resize'
+      schedule(false)
+      return
+    }
     if (event.pointerType === 'touch' && touches.size === 1) {
       holdTimer = win.setTimeout(() => {
         inspecting = true
@@ -170,6 +232,11 @@ export function createChart(container, config = {}) {
   on(surface, 'pointermove', event => {
     const point = position(event)
     const prev = touches.get(event.pointerId)
+    if (brush && prev && getFrame().visible.length) {
+      brush.range = extendSelection(brush.start, snappedTime(point))
+      schedule(false)
+      return
+    }
     if (!prev || inspecting) {
       if (touches.size === 0 || inspecting) {
         cursor = point
@@ -194,9 +261,14 @@ export function createChart(container, config = {}) {
     if (!touches.delete(event.pointerId)) return
     win.clearTimeout(holdTimer)
     if (touches.size) return
+    if (brush && event.type === 'pointerup' && getFrame().visible.length) {
+      select(extendSelection(brush.start, snappedTime(position(event))))
+      return
+    }
+    brush = null
     if (event.type === 'pointerup' && (!dragged || inspecting)) cursor = position(event)
     inspecting = false
-    surface.style.cursor = 'crosshair'
+    surface.style.cursor = selecting ? 'col-resize' : 'crosshair'
     schedule(false)
   }
   for (const type of ['pointerup','pointercancel','lostpointercapture']) on(surface, type, release)
@@ -208,14 +280,19 @@ export function createChart(container, config = {}) {
   })
 
   const api = {
-    resize, zoom, pan, follow,
+    resize, zoom, pan, follow, setSelecting,
+    clearSelection() { select(null) },
     setHistory(history, { preserveView = false } = {}) {
       if (destroyed) return
       series.setHistory(history)
-      if (!preserveView) view = new Viewport(config.visibleBars ?? 110)
+      if (!preserveView) {
+        view = new Viewport(config.visibleBars ?? 110)
+        options.selection = null
+        cursor = null
+        setSelecting(false)
+      }
       view.sync(series)
-      cursor = null
-      schedule()
+      schedule(true, preserveView && current?.to === view.end)
     },
     setSeries({ type, averages, lens }) {
       if (type !== undefined && !['line', 'candles'].includes(type)) throw new RangeError('Invalid type')
@@ -224,13 +301,21 @@ export function createChart(container, config = {}) {
       if (type) options.type = type
       if (averages) options.averages = [...averages]
       if (lens !== undefined) options.lens = lens
+      if (options.lens !== 'trace') options.selection = null
       schedule()
     },
     setTimeframe(seconds) {
       const center = (view.start + view.end) / 2
       series.setInterval(seconds)
-      view.sync(series)
-      if (!view.follow) view.focus(series, center - view.span / 2, center + view.span / 2)
+      brush = null
+      if (options.selection) {
+        const { from, to } = options.selection
+        const margin = Math.max((to - from) * 0.12, seconds)
+        view.focus(series, from - margin, to + margin)
+      } else {
+        view.sync(series)
+        if (!view.follow) view.focus(series, center - view.span / 2, center + view.span / 2)
+      }
       cursor = null
       schedule()
     },
@@ -247,6 +332,7 @@ export function createChart(container, config = {}) {
       return true
     },
     inspectBucket(time) { return series.inspectBucket(time) },
+    measure(from, to) { return measure(series, from, to) },
     inspect() {
       const f = getFrame()
       return { ...snapshot(f), bars: structuredClone(f.visible), averages: structuredClone(f.averages) }

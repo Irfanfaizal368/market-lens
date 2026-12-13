@@ -8,9 +8,17 @@ Use Node 22 or later. Run `npm ci`, then `npm start`. The default port is 3000. 
 
 With no credentials the server generates BTC/USD and ETH/USD prices with deliberate gaps and displays **Simulation**. Set the server environment variable `TWELVE_DATA_API_KEY` and restart to request one-minute history and subscribe to Twelve Data quotes. A green **Live** requires a recent tick. A working `/health` only confirms that the HTTP server is responding.
 
+### Try it in two minutes
+
+1. On **15m**, choose **Measure** and drag across a move. The comparison shows how much of the decline is hidden by sampling closes every 15 minutes. Switch to **1h** to compare again over the same timestamps. **View JSON** checks the selection against a versioned server snapshot.
+2. Choose **Widest candle** and **X-ray**. Move off the plot to see the minute path of the widest closed candle. Hover another candle to compare. The dots mark the first observed high and low. Order within one minute is unknown.
+3. Open **Engine lab**. A separate WebSocket delivers a generated sequence with a duplicate, a late trade and a two-minute gap. It closes with code 1012. The same client transport used for live quotes reconnects and receives repaired history. The six checks use the public chart interface. The lab does not interrupt the market subscription.
+
 ## Embed the library
 
-Copy `public/lens/` into your web root as `lens/`. Serve the following page over HTTP. The library works independently of the demo server.
+For a quick trial, open **Engine lab → Embed a chart in plain HTML** and copy the runnable example. It imports the public modules from the server that opened the lab. Only static library assets allow cross-origin requests.
+
+To self-host, copy `public/lens/` into your web root as `lens/`. Serve the following page over HTTP. The library works independently of the demo server.
 
 ```html
 <div id="chart" style="height:360px"></div>
@@ -39,6 +47,14 @@ Times are Unix seconds in UTC. Bar starts align to the base interval. A tick bel
 
 Drag to pan, pinch or scroll to zoom, and hover or tap to inspect. Use **Jump to latest** to resume following. The JS equivalents are `pan(-0.5)` for half a screen back, `zoom(0.5, 0.5)` to halve the span at the center, and `follow()`.
 
+### How the drawdown comparison works
+
+Use `chart.measure(from, to)` with base-aligned Unix seconds. The half-open range includes the start and excludes the end. It returns null for an empty range. To select on the chart, call `chart.setSelecting(true)` before a drag, or supply `onSelect` to enable Shift + drag and Shift + arrow keys. The selection activates the trace lens. Read `chart.inspect().risk` and call `chart.clearSelection()` to restore the visible range.
+
+Both calculations use the same observations, including partial edge candles. The base path uses every observed close. The grouped path takes the last observed close in each UTC bucket. Each path measures the largest percentage loss from a positive running peak. A rise from 100 to 125, fall to 75 and recovery to 130 can leave a single green candle with a 40% decline inside it. Multiply `hidden` by 100 for the difference in percentage points. Recovery is the first observed close at or above the earlier peak, timed from the trough.
+
+The newest price can change. Gaps count missing base bars between observed endpoints. A gap may hide a deeper loss or an earlier recovery. The trace breaks at missing minutes. A pinned selection fixes time boundaries while corrections and new observations can still change its values.
+
 ## Product choices
 
 | Reference interaction | Decision |
@@ -54,7 +70,7 @@ Drag to pan, pinch or scroll to zoom, and hover or tap to inspect. Use **Jump to
 - [Core](public/lens/core.js) owns ordered history, incremental aggregation, viewport, range analysis and invertible coordinate mapping. A Flutter port can translate these pure calculations and replay the test fixtures against them.
 - [Rendering](public/lens/render.js) paints a frame. Candle centers select visible bars. Subpixel candles in a single pixel column preserve the high and low. The [browser adapter](public/lens/index.js) owns gestures, animation scheduling and teardown.
 - [Relay](feed.js) shares one upstream connection across clients. It keeps 5,000 minutes per symbol at most, merges REST repairs with forming bars and filters the latest 4,096 timestamp/price pairs per symbol. Identical quotes in the same second are indistinguishable without an upstream event ID.
-- **Widest candle → View JSON** compares the chart with an independent calculation on the server. The `stats.widest` field selects the largest high minus low among visible candles with a later bucket in the series. Ties favor the earliest candle. With X-ray active, moving the pointer outside the chart shows the underlying minutes for this candle.
+- **Widest candle → View JSON** compares the chart with a server calculation using the same core. The `stats.widest` field selects the largest high minus low among visible candles with a later bucket in the series. Ties favor the earliest candle. Add `xray=widest` to include underlying minutes and the first observed times of both extremes when a closed candle exists.
 - **Open snapshot JSON** uses the version received on the WebSocket. The single-process relay retains the most recent 120 versions per symbol in memory. Older versions return HTTP 410, including after restart. Each update copies an array of references and shares unchanged candles. The feed key stays server-side. Anyone receiving market data can inspect it in network traffic or memory.
-- Request the latest data with `GET /api/chart?symbol=BTC%2FUSD&interval=900&sma=20`. Optional `from` and `to` select bar centers in a half-open range. Supply `version` to read a particular snapshot.
+- Request the latest data with `GET /api/chart?symbol=BTC%2FUSD&interval=900&sma=20&trace=1`. Optional `from` and `to` select bar centers in a half-open range. Supply `version` to read a particular snapshot. With `trace=1`, optional paired `riskFrom` and `riskTo` pin the measurement to minute-aligned boundaries. `lastQuoteAt` records the latest source timestamp and `receivedAt` records relay receipt in UTC seconds. Distinct prices can share a minute timestamp.
 - `npm run bench` measures loading 50,000 records, then tick, pan and layout time for 180 visible bars with SMA 20. **Developer API → Run browser benchmark** measures frame intervals and checks for remaining elements and late callbacks after 100 mount/destroy cycles. A heap profile is needed to assess retained memory.

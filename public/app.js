@@ -6,9 +6,10 @@ const el = id => document.getElementById(id)
 const price = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format
 const percent = value => value == null ? '—' : (value > 0 ? '+' : '') + (value * 100).toFixed(2) + '%'
 const pressed = (button, active) => button.setAttribute('aria-pressed', String(active))
-let lens = null, interval = 60, focusRange, lastTime, connection, clock, currentView
+let lens = 'trace', interval = 900, focusRange, lastTime, connection, clock, currentView
 let version
 const compact = matchMedia('(max-width: 650px)')
+const defaultCount = () => compact.matches ? 48 : 96 / 0.92
 document.querySelector('dl').classList.add('mobile')
 
 function inspect(bar, time) {
@@ -59,9 +60,13 @@ function showBucket(bar) {
 
 const chart = createChart(el('plot'), {
   capacity: 5000,
-  visibleBars: compact.matches ? 48 : 112,
+  visibleBars: defaultCount(),
   onInspect: inspect,
   onView: updateSummary,
+  onSelect: selection => {
+    if (selection) activateLens('trace')
+    else endMeasure()
+  },
   onOverview: miniatures
 })
 
@@ -100,6 +105,42 @@ function miniatures(bars) {
   }
 }
 
+function duration(seconds) {
+  const minutes = seconds / 60
+  return minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
+}
+
+function showRisk({ risk, selection }) {
+  el('risk').hidden = !risk && !selection
+  el('clear').hidden = !selection
+  el('groupRow').hidden = el('difference').hidden = interval === 60
+  el('scope').textContent = selection ? hhmm(selection.from) + ' – ' + hhmm(selection.to) + ' UTC' : 'Drawdown in view'
+  el('groupLabel').textContent = (interval === 3600 ? '1h' : interval / 60 + 'm') + ' drop'
+  const observed = risk ? risk.observed.toLocaleString('en-US') + ' min observed' : 'No observations'
+  el('observations').textContent = observed + (risk?.missing ? ' · ' + risk.missing + ' missing' : '')
+  const drop = risk?.drawdown
+  const depth = Math.abs(drop?.change ?? 0)
+  const grouped = Math.abs(risk?.grouped?.change ?? 0)
+  el('baseBar').style.setProperty('--depth', depth ? '100%' : '0%')
+  el('groupBar').style.setProperty('--depth', depth ? grouped / depth * 100 + '%' : '0%')
+  el('baseDrop').textContent = risk ? percent(-depth) : '—'
+  el('groupDrop').textContent = risk ? percent(-grouped) : '—'
+  el('hiddenDrop').textContent = risk ? (risk.hidden * 100).toFixed(2) + ' pp' : '—'
+  el('recovery').textContent = !drop ? '—' : risk.recoveredAt == null ? 'No recovery' : duration(risk.recoveredAt - drop.to)
+  el('focus').hidden = !drop
+  if (!drop) {
+    el('explain').textContent = risk ? 'No decline between observed one-minute closes.' : 'No minutes observed here.'
+    return
+  }
+  const times = stamp(drop.from) + ' → ' + stamp(drop.to) + ' UTC'
+  let explanation = '1m closes · ' + price(drop.start) + ' → ' + price(drop.end) + ' · ' + times
+  if (risk.missing) explanation += ' · Gaps may hide a larger move.'
+  if (risk.provisional) explanation += ' · Latest price provisional'
+  el('explain').textContent = explanation
+  const pad = Math.max(240, (drop.to - drop.from) * 0.2)
+  focusRange = [drop.from - pad, drop.to + pad + 60]
+}
+
 function updateSummary(view) {
   currentView = view
   const { stats, gaps, follow } = view
@@ -116,7 +157,9 @@ function updateSummary(view) {
   const unit = compact.matches ? ' min' : ' min missing'
   el('missing').textContent = !count && !missing ? '—' : missing ? missing + unit : 'No gaps'
   el('detail').hidden = !lens
+  el('risk').hidden = lens !== 'trace'
   if (!lens) return
+  if (lens === 'trace') return showRisk(view)
   if (lens === 'widest') {
     el('focus').hidden = !widest
     if (!widest) {
@@ -129,15 +172,11 @@ function updateSummary(view) {
     focusRange = [widest.time - 5 * interval, widest.time + 6 * interval]
     return
   }
-  const tracing = lens === 'trace'
-  const range = tracing ? drawdown : gaps.reduce((max, gap) => !max || gap.missing > max.missing ? gap : max, null)
-  let explanation = tracing ? 'No decline between observed closes in view.' : 'No missing minutes between observations in view.'
+  const range = gaps.reduce((max, gap) => !max || gap.missing > max.missing ? gap : max, null)
+  let explanation = 'No missing minutes between observations in view.'
   if (range) {
     const times = stamp(range.from) + ' → ' + stamp(range.to) + ' UTC'
-    explanation = tracing
-      ? 'Deepest drop between closes · ' + price(range.start) + ' → ' + price(range.end) + ' · ' + times
-      : 'Longest gap · ' + range.missing + ' missing minutes · ' + times + ' · Prices inside this interval are unknown.'
-    if (tracing && missing) explanation += ' · Gaps may hide a larger drop.'
+    explanation = 'Longest gap · ' + range.missing + ' missing minutes · ' + times + ' · Prices inside this interval are unknown.'
     const space = Math.max(4 * interval, (range.to - range.from) * 0.3)
     focusRange = [range.from - space, range.to + space + interval]
   }
@@ -154,12 +193,16 @@ function chooseInterval(value) {
   chart.setTimeframe(value)
   for (const b of document.querySelectorAll('[data-step]')) pressed(b, Number(b.dataset.step) === value)
 }
-el('xray').onclick = () => {
-  const show = el('inside').hidden
+function showXray(show) {
   el('inside').hidden = !show
   pressed(el('xray'), show)
   if (show && interval === 60) chooseInterval(900)
   chart.resize()
+}
+el('xray').onclick = () => {
+  const show = el('inside').hidden
+  if (show && lens === 'trace') activateLens('widest')
+  showXray(show)
 }
 
 for (const button of document.querySelectorAll('[data-step]')) {
@@ -167,6 +210,7 @@ for (const button of document.querySelectorAll('[data-step]')) {
 }
 for (const button of document.querySelectorAll('[data-range]')) {
   button.onclick = () => {
+    if (currentView?.selection) chart.clearSelection()
     const span = Number(button.dataset.range)
     if (span && span / interval < 8) chooseInterval(60)
     chart.follow(span ? span / interval / 0.92 : Number.MAX_SAFE_INTEGER)
@@ -180,15 +224,31 @@ for (const type of ['candles', 'line']) {
   }
 }
 const lenses = ['trace', 'widest', 'gaps']
+function endMeasure() {
+  pressed(el('measure'), false)
+  el('hint').hidden = true
+  chart.setSelecting(false)
+}
+function activateLens(key) {
+  endMeasure()
+  lens = key
+  if (lens !== 'widest') showXray(false)
+  chart.setSeries({ lens })
+  for (const button of lenses) pressed(el(button), lens === button)
+}
+el('measure').onclick = () => {
+  if (!el('hint').hidden) return endMeasure()
+  activateLens('trace')
+  chart.setSelecting(true)
+  el('hint').hidden = false
+  pressed(el('measure'), true)
+}
+el('clear').onclick = () => chart.clearSelection()
 for (const key of lenses) {
-  el(key).onclick = () => {
-    lens = lens === key ? null : key
-    chart.setSeries({ lens })
-    for (const button of lenses) pressed(el(button), lens === button)
-  }
+  el(key).onclick = () => activateLens(lens === key ? null : key)
 }
 el('focus').onclick = () => {
-  if (lens === 'gaps') chooseInterval(60)
+  if (lens === 'gaps' || lens === 'trace') chooseInterval(60)
   chart.setRange(...focusRange)
 }
 el('sma').onclick = () => {
@@ -198,11 +258,19 @@ el('sma').onclick = () => {
 }
 el('out').onclick = () => chart.zoom(1.4)
 el('in').onclick = () => chart.zoom(1 / 1.4)
-el('reset').onclick = () => chart.follow(compact.matches ? 48 : 112)
-el('jump').onclick = () => chart.follow()
+el('reset').onclick = () => {
+  chart.clearSelection()
+  chart.follow(defaultCount())
+}
+el('jump').onclick = () => {
+  chart.clearSelection()
+  chart.follow()
+}
 el('expand').onclick = () => pressed(el('expand'), el('panel').classList.toggle('expanded'))
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && el('panel').classList.contains('expanded')) el('expand').click()
+  if (event.defaultPrevented || event.key !== 'Escape' || el('modal').open) return
+  if (currentView?.selection || !el('hint').hidden) chart.clearSelection()
+  else if (el('panel').classList.contains('expanded')) el('expand').click()
 })
 
 let verification
@@ -218,7 +286,7 @@ async function compareView(endpoint, view) {
     if (!response.ok) throw new Error('Snapshot unavailable')
     const data = await response.json()
     if (signal.aborted) return
-    const equal = ['interval', 'from', 'to', 'bars', 'stats', 'gaps', 'averages'].every(
+    const equal = ['interval', 'from', 'to', 'bars', 'stats', 'gaps', 'risk', 'xray', 'averages'].every(
       key => JSON.stringify(data[key]) === JSON.stringify(view[key]))
     label.className = equal ? 'positive' : 'negative'
     label.textContent = equal
@@ -247,13 +315,23 @@ function showDialog(api) {
     const { from, to, stats, gaps, averages } = view
     const symbol = el('symbol').value
     const query = new URLSearchParams({ symbol, interval, from, to, version })
+    if (lens === 'widest' && stats.widest) {
+      view.xray = chart.inspectBucket(stats.widest.time)
+      query.set('xray', 'widest')
+    }
+    if (lens === 'trace') query.set('trace', '1')
+    if (view.selection) {
+      query.set('riskFrom', view.selection.from)
+      query.set('riskTo', view.selection.to)
+    }
     if (averages.length) query.set('sma', averages[0].period)
     el('endpoint').href = '/api/chart?' + query
     el('copyUrl').textContent = 'Copy API link'
     compareView(el('endpoint').href, view)
     const preferred = { trace: 'drawdown', widest: 'widest', gaps: 'count' }[lens] ?? 'widest'
     el('sample').textContent = JSON.stringify({
-      symbol, interval, stats: { [preferred]: stats[preferred], ...stats }, gaps,
+      symbol, interval, risk: view.risk ?? undefined, xray: view.xray,
+      stats: { [preferred]: stats[preferred], ...stats }, gaps,
       from, to, version, status: el('status').textContent,
       averages: averages.map(a => ({ period: a.period, last: a.points.at(-1) ?? null }))
     }, null, 2)
@@ -272,6 +350,7 @@ function status(label) {
 
 function start() {
   connection?.()
+  endMeasure()
   const symbol = el('symbol').value
   const bitcoin = symbol === 'BTC/USD'
   el('coin').textContent = bitcoin ? '₿' : '♦'
@@ -288,7 +367,7 @@ function start() {
     if (message.type === 'history') {
       const bootstrap = lastTime == null || (currentView?.stats.count < 4 && currentView?.follow && message.bars.length > 40)
       chart.setHistory(message.bars, { preserveView: !bootstrap })
-      if (bootstrap) chart.follow(compact.matches ? 48 : 112)
+      if (bootstrap) chart.follow(defaultCount())
       el('source').textContent = message.simulated
         ? 'Simulation · Generated prices and intentional gaps for practice. No live feed is connected.'
         : 'Source · Twelve Data. Ticks build provisional bars until history is reconciled.'
@@ -314,4 +393,6 @@ window.addEventListener('pagehide', event => {
   if (!event.persisted) chart.destroy()
 })
 window.addEventListener('pageshow', event => { if (event.persisted) resume() })
+chooseInterval(interval)
+activateLens(lens)
 resume()

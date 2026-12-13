@@ -16,6 +16,7 @@
     <div class="spacer"></div>
     <span id="status" role="status">Connecting</span>
     <span class="separator"></span>
+    <a id="lab" href="/lab.html" target="_blank" rel="noopener" title="Engine lab" aria-label="Engine lab"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Engine lab</span></a>
     <button id="api" title="Developer API"><svg viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span>Developer API</span></button>
     <button id="help" title="Chart controls" aria-label="Chart controls"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9a2.5 2.5 0 1 1 3.7 2.2c-.9.5-1.3 1-1.3 2.3m0 3h.01"/></svg></button>
   </header>
@@ -38,8 +39,8 @@
     <section id="panel">
       <div class="tools">
         <div id="timeframes" class="group" aria-label="Candle interval">
-          <button data-step="60" aria-pressed="true">1m</button><button data-step="300">5m</button>
-          <button data-step="900">15m</button><button data-step="3600">1h</button>
+          <button data-step="60">1m</button><button data-step="300">5m</button>
+          <button data-step="900" aria-pressed="true">15m</button><button data-step="3600">1h</button>
         </div>
         <span class="separator"></span>
         <div class="group">
@@ -47,8 +48,9 @@
           <button id="line" title="Close line" aria-label="Close line"><svg viewBox="0 0 24 24"><path d="m2 18 7-8 5 4 8-10"/></svg></button>
         </div>
         <span class="separator"></span>
-        <button id="sma" title="20-bar simple moving average" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 16c5 0 5-12 10-7s6 2 10-4M2 21c5 0 5-12 10-7s6 2 10-4"/></svg><span>SMA 20</span></button>
+        <button id="sma" aria-label="SMA 20" title="20-bar simple moving average" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 16c5 0 5-12 10-7s6 2 10-4M2 21c5 0 5-12 10-7s6 2 10-4"/></svg><span>SMA 20</span></button>
         <button id="xray" title="Inspect the one-minute path inside a candle" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 8V4h4m10 0h4v4m0 8v4h-4m-10 0H3v-4M8 10v5m4-8v10m4-8v4"/></svg><span>X-ray</span></button>
+        <button id="measure" title="Drag across candles to measure drawdown (Shift + drag)" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 4v16m18-16v16M6 12h12m-9-3-3 3 3 3m6-6 3 3-3 3"/></svg>Measure</button>
         <div class="spacer"></div>
         <div class="group zoom">
           <button id="out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -57,8 +59,21 @@
         </div>
         <button id="expand" title="Expand chart" aria-label="Expand chart" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/></svg></button>
       </div>
-      <div id="legend"><span id="when"></span><div id="ohlc"></div></div>
+      <div id="legend"><span id="when"></span><div id="ohlc"></div><span id="hint" hidden>Drag across candles to measure a range</span></div>
       <div id="plot"></div>
+      <div id="risk" hidden>
+        <div class="risk-title">
+          <b id="scope"></b>
+          <small id="observations"></small>
+          <button id="clear" hidden>Clear selection</button>
+        </div>
+        <div class="depth">
+          <div id="groupRow"><span id="groupLabel"></span><i id="groupBar"></i><b id="groupDrop"></b></div>
+          <div><span>1m drop</span><i id="baseBar"></i><b id="baseDrop"></b></div>
+        </div>
+        <div id="difference" title="Difference between the worst drops in percentage points"><small>Hidden by grouping</small><b id="hiddenDrop"></b></div>
+        <div><small>Time to recover</small><b id="recovery"></b></div>
+      </div>
       <div id="inside" hidden>
         <div><b id="bucketTitle"></b><small>Hover or tap a candle</small></div>
         <canvas id="path" aria-label="One-minute candles inside the inspected bar"></canvas>
@@ -76,7 +91,7 @@
       </div>
     </section>
     <div id="analysis" aria-label="Visible range analysis">
-      <button class="insight" id="trace" aria-pressed="false">
+      <button class="insight" id="trace" title="Worst drop at the chart interval. Compare with one-minute closes." aria-pressed="true">
         <span class="badge"><svg viewBox="0 0 24 24"><path d="m2 6 7 7 4-4 8 9m0-7v7h-7"/></svg></span>
         <span class="metric">Drawdown<span> trace</span><strong id="drop">—</strong></span>
         <canvas width="240" height="68" id="spark" aria-hidden="true"></canvas>
@@ -107,7 +122,8 @@
       <p>Drag to pan. Use the wheel or pinch to zoom around a price move. Hover, tap or hold and slide to inspect a candle.</p>
       <p>Double-click to reset. With the chart focused, use ← → to pan, + / − to zoom and End to follow the newest bar.</p>
       <h3>Drawdown trace</h3>
-      <p>Find the deepest peak-to-trough loss between visible closes, including the forming candle. Inspect the path a simple start-to-end return hides.</p>
+      <p>Compare the deepest loss between one-minute closes with the loss visible at the chart interval. The difference is in percentage points. The purple line follows observed minutes from peak to trough, then to the first close back at the peak or higher. Recovery time starts at the trough. The latest close is provisional.</p>
+      <p>Choose Measure and drag, or hold Shift while dragging. Shift + arrows adjusts a range ending at the last candle. Selection stays on the same timestamps when switching intervals. Escape clears it. Gaps can hide larger moves.</p>
       <h3>Candle X-ray</h3>
       <p>See the minutes inside a larger candle without leaving your position. Starting from 1m opens 15m. The times show the first observed high and low. If both happened in the same minute their order is unknown.</p>
       <h3>Widest candle</h3>
@@ -124,6 +140,7 @@
       <button id="copyUrl">Copy API link</button>
       <pre id="sample"></pre>
       <h3>Integration</h3>
+      <a href="/lab.html" target="_blank" rel="noopener">Run feed recovery test ↗</a>
       <a href="/lens/index.d.ts" target="_blank" rel="noopener">TypeScript interface ↗</a>
       <a href="/bench.html" target="_blank" rel="noopener">Run browser benchmark ↗</a>
       <p>Mount in any sized element. Timestamps are Unix seconds in UTC.</p>

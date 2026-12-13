@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Series, Viewport, analyze, priceScale, movingAverage, frame, rangeData } from '../public/lens/core.js'
+import { Series, Viewport, analyze, priceScale, movingAverage, frame, rangeData, measure } from '../public/lens/core.js'
 import { parseHistory } from '../feed.js'
 
 const bar = (time, close, revision = 0) => ({ time, open: close, high: close, low: close, close, revision })
@@ -122,6 +122,41 @@ test('drawdown respects chronological order even when net return is positive', (
   assert.deepEqual(stats.drawdown, { change: -0.5, from: 180, to: 240, start: 180, end: 90 })
   assert.equal(analyze([]).drawdown, null)
   assert.equal(analyze(history(5)).drawdown, null)
+})
+
+test('a rally between grouped closes can hide a decline and a full recovery', () => {
+  const series = new Series()
+  series.setHistory([99, 100, 125, 75, 101, 125, 130].map((value, i) => bar(i * 60, value)))
+  series.setInterval(300)
+  const risk = rangeData(series, 0, 600, [], null).risk
+  assert.equal(risk.grouped, null)
+  assert.equal(risk.hidden, 0.4)
+  assert.deepEqual(risk.drawdown, { from: 120, to: 180, change: -0.4, start: 125, end: 75 })
+  assert.equal(risk.recoveredAt, 300)
+  assert.equal(risk.provisional, true)
+  assert.equal(risk.observed, 7)
+  assert.equal(measure(series, 60, 300).recoveredAt, null)
+  series.setInterval(60)
+  assert.equal(measure(series, 0, 420).hidden, 0)
+})
+
+test('fixed measurements exclude outside prices, track missing minutes and update after repairs', () => {
+  const series = new Series()
+  series.setHistory([bar(0, 1000), bar(60, 50), bar(180, 30), bar(300, 45), bar(360, 1)])
+  series.setInterval(300)
+  const selection = { from: 60, to: 360 }
+  const read = () => rangeData(series, 0, 600, [], selection).risk
+  assert.equal(read().missing, 2)
+  assert.equal(read().drawdown.change, -0.4)
+  assert.equal(read().provisional, false)
+  assert.equal(read().grouped, null)
+  series.push(bar(240, 60))
+  assert.equal(read().recoveredAt, 240)
+  assert.equal(read().grouped.change, -0.25)
+  assert.equal(read().missing, 1)
+  assert.equal(measure(series, 120, 180), null)
+  assert.throws(() => measure(series, 55, 120), RangeError)
+  assert.throws(() => measure(series, 120, 120), RangeError)
 })
 
 test('SMA warms up from the left of the viewport and resets after a gap', () => {

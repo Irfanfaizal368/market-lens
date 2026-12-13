@@ -221,6 +221,38 @@ export function analyze(bars, provisionalTime = bars.at(-1)?.time) {
     change, drawdown, widest }
 }
 
+// Both paths start and end on exactly the same observations, including when
+// a selected range cuts through the middle of a larger candle.
+export function measure(series, from, to) {
+  const { bars, step, interval } = series
+  validateTime(from)
+  validateTime(to)
+  if (to <= from || from % step || to % step) throw new RangeError('Expected an aligned measurement range')
+  const start = lowerBound(bars, from)
+  const end = lowerBound(bars, to)
+  if (start === end) return null
+  const samples = bars.slice(start, end)
+  const base = analyze(samples)
+  let grouped = base.drawdown
+  if (interval !== step) {
+    const closes = samples.filter((bar, i) => i === samples.length - 1 ||
+      bucket(bar.time, interval) !== bucket(samples[i + 1].time, interval))
+    grouped = analyze(closes).drawdown
+  }
+  const drop = base.drawdown
+  const recovered = drop && samples.find(bar => bar.time > drop.to && bar.close >= drop.start)
+  const first = samples[0].time
+  const last = samples.at(-1).time
+  return {
+    from, to, first, last, step, observed: samples.length,
+    missing: (last - first) / step + 1 - samples.length,
+    provisional: end === bars.length,
+    change: base.change, drawdown: drop, grouped,
+    hidden: (grouped?.change ?? 0) - (drop?.change ?? 0),
+    recoveredAt: recovered?.time ?? null
+  }
+}
+
 export function movingAverage(data, start, end, period, step) {
   const points = []
   let total = 0, streak = 0
@@ -296,7 +328,7 @@ export class Viewport {
 }
 
 // Include candles whose centers fall in [from, to), on both Canvas and HTTP.
-export function rangeData(series, from, to, periods = []) {
+export function rangeData(series, from, to, periods = [], selection) {
   const { data, interval } = series
   const start = lowerBound(data, from - interval / 2)
   const end = lowerBound(data, to - interval / 2)
@@ -304,7 +336,12 @@ export function rangeData(series, from, to, periods = []) {
   const averages = periods.map(period => ({
     period, points: movingAverage(data, start, end, period, interval)
   }))
-  return { visible, averages, stats: analyze(visible, data.at(-1)?.time), gaps: series.gaps(from, to) }
+  let risk = null
+  if (selection) risk = measure(series, selection.from, selection.to)
+  else if (selection === null && visible.length) {
+    risk = measure(series, visible[0].time, visible.at(-1).time + interval)
+  }
+  return { visible, averages, risk, stats: analyze(visible, data.at(-1)?.time), gaps: series.gaps(from, to) }
 }
 
 export function frame(series, view, width, height, options, previousScale = null) {
@@ -313,7 +350,8 @@ export function frame(series, view, width, height, options, previousScale = null
   const bottom = Math.max(1, height - 32)
   const x = time => right * (time - view.start) / view.span
   const time = pixel => view.start + pixel / right * view.span
-  const { visible, averages, stats, gaps } = rangeData(series, view.start, view.end, options.averages)
+  const selection = options.lens === 'trace' ? options.selection ?? null : undefined
+  const { visible, averages, stats, gaps, risk } = rangeData(series, view.start, view.end, options.averages, selection)
   let low = stats.low, high = stats.high
   if (!visible.length) {
     const start = lowerBound(data, view.start)
@@ -331,7 +369,12 @@ export function frame(series, view, width, height, options, previousScale = null
   const margin = previousScale ? (previousScale.max - previousScale.min) * 0.04 : 0
   const stable = previousScale && low >= previousScale.min + margin && high <= previousScale.max - margin
   const scale = stable ? previousScale : priceScale(low, high, bottom, options.precision)
-  return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible,
+  const riskPath = risk?.drawdown ? series.bars.slice(
+    lowerBound(series.bars, Math.max(view.start - series.step, risk.drawdown.from)),
+    lowerBound(series.bars, Math.min(view.end, (risk.recoveredAt ?? risk.last) + series.step))
+  ) : []
+  return { ...scale, scale, x, time, right, bottom, width, height, averages, stats, gaps, visible, risk, riskPath,
+    selection: selection ?? null,
     from: view.start, to: view.end, interval, step: series.step, follow: view.follow,
     center: t => x(t + interval / 2), spacing: right / view.count }
 }
