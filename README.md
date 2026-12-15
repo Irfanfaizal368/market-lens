@@ -1,10 +1,24 @@
 # MarketLens
 
-MarketLens is an ES module chart library with a Canvas demo, a WebSocket relay and a JSON endpoint. The browser library has zero runtime dependencies. Only the demo server uses `ws`.
+**A rising candle can hide a steep drop.** MarketLens compares minute closes with grouped candles, exposes missing observations and lets you replay the move. The chart is a dependency-free JavaScript library. The Node.js demo uses `ws` for its feed.
+
+[Run the demo](#run-the-demo) · [Embed a chart](#embed-the-library) · [Browser measurements](BENCHMARKS.md) · [Dart calculation core](dart/market_lens_core/README.md)
+
+![Simulated BTC/USD data with a selected 15-minute candle and its underlying minute bars](docs/simulation.webp)
+
+**Measured trade-off:** in one Chrome run with 100,000 synthetic candles stored and 180 visible, the median frame interval was **16.9 ms** and p95 was **28.5 ms**. That misses a 60 Hz frame budget. [See the workload, baseline and limitations](BENCHMARKS.md).
 
 ## Run the demo
 
-Use Node 22 or later. Run `npm ci`, then `npm start`. The start script first packages the standalone chart for download. The default port is 3000. Set `PORT` to change it. Run `npm test` for engine and relay checks.
+Use Node.js 22 or later. From the repository root:
+
+```sh
+npm ci
+npm test
+npm start
+```
+
+Open `http://localhost:3000/?lens=dip` to replay a hidden decline. `npm start` packages the standalone chart before serving it. Set `PORT` to change the default.
 
 With no credentials the server generates BTC/USD and ETH/USD prices with deliberate gaps and displays **Simulation**. Set the server environment variable `TWELVE_DATA_API_KEY` and restart to request one-minute history and subscribe to Twelve Data quotes. A green **Live** requires a recent tick. A working `/health` only confirms that the HTTP server is responding.
 
@@ -87,6 +101,18 @@ For a different question, use `chart.setSeries({ lens: 'dip' })` at a grouped in
 - **Not verified:** a physical phone (touch used Chrome emulation) and a Flutter drawing layer. The Dart port in `dart/market_lens_core` replays the golden vectors in `test/fixtures/golden.json` and matches all 1,688 fields. See [PORTING.md](PORTING.md).
 
 ## Architecture and checks
+
+```mermaid
+flowchart TD
+    Sim[Simulated history and quotes] --> Feed[Node.js relay]
+    Provider[Twelve Data REST and WebSocket] -->|Optional| Feed
+    Feed -->|History and live updates| Core[Browser time series core]
+    Feed -->|Versioned snapshots| JSON[Chart JSON endpoint]
+    Core --> View[Canvas chart and minute replay]
+    View -->|Compare selected range| JSON
+```
+
+The browser and snapshot endpoint reuse the same calculations. Agreement tests whether they saw the same data, not whether the algorithm is correct. The [golden fixtures](test/fixtures/golden.json) also exercise the [Dart port](PORTING.md).
 
 - [Core](public/lens/core.js) owns ordered history, incremental aggregation, viewport, range analysis and invertible coordinate mapping. A Flutter port can translate these pure calculations and replay the test fixtures against them.
 - [Rendering](public/lens/render.js) paints a frame. Candle centers select visible bars. Subpixel candles in a single pixel column preserve the high and low. The [browser adapter](public/lens/index.js) owns gestures, animation scheduling and teardown.
